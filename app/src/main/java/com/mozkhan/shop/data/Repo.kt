@@ -187,6 +187,30 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         return saved
     }
 
+    /**
+     * Rewrites the tags of many products in ONE transaction (auto tagging, group tag / untag).
+     * [change] gets the current tag list and returns the new one; unchanged products are not touched or synced.
+     * Returns how many products changed.
+     */
+    suspend fun retag(ids: Collection<String>, change: (List<String>) -> List<String>): Int {
+        if (ids.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+        var n = 0
+        db.withTransaction {
+            val changed = ids.distinct().chunked(500).flatMap { db.products().rawIn(it) }.mapNotNull { p ->
+                val old = com.mozkhan.shop.util.Tags.parse(p.tags)
+                val new = com.mozkhan.shop.util.Tags.join(change(old))
+                if (new == com.mozkhan.shop.util.Tags.join(old)) null else p.copy(tags = new, updatedAt = now)
+            }
+            if (changed.isNotEmpty()) {
+                db.products().upsertAll(changed)
+                sync.enqueue(PRODUCTS, changed.map { it.id })
+            }
+            n = changed.size
+        }
+        return n
+    }
+
     suspend fun deleteProduct(id: String) {
         db.withTransaction {
             db.products().softDelete(id, System.currentTimeMillis())
@@ -511,7 +535,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
                     .put("favorite", it.favorite).put("deleted", it.deleted).put("updatedAt", it.updatedAt)
                     .put("boxBarcode", it.boxBarcode ?: JSONObject.NULL).put("boxSize", it.boxSize)
                     .put("boxBuyPrice", it.boxBuyPrice).put("boxSellPrice", it.boxSellPrice).put("trackStock", it.trackStock)
-                    .put("code", it.code).put("kind", it.kind))
+                    .put("code", it.code).put("kind", it.kind).put("tags", it.tags))
             }
         })
         o.put("moves", JSONArray().apply {
@@ -653,7 +677,7 @@ object BackupParser {
                 it.optLong("buyPrice"), it.optLong("sellPrice"), it.optDouble("minStock", 0.0),
                 it.optString("fingerprints", ""), it.optBoolean("favorite"), it.optBoolean("deleted"), it.pos("updatedAt") ?: exported,
                 it.str("boxBarcode"), it.optInt("boxSize", 0), it.optLong("boxBuyPrice", 0), it.optLong("boxSellPrice", 0),
-                it.optBoolean("trackStock", true), it.optString("code", ""), it.optString("kind", KIND_GOODS))
+                it.optBoolean("trackStock", true), it.optString("code", ""), it.optString("kind", KIND_GOODS), it.optString("tags", ""))
         }
         val moves = arr("moves").map {
             StockMove(it.getString("id"), it.getString("productId"), it.getDouble("qty"), it.getString("reason"), it.str("refId"), it.ts(), it.optDouble("unitCost", 0.0))

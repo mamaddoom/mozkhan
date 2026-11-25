@@ -10,6 +10,7 @@ import com.mozkhan.shop.data.MIGRATION_5_6
 import com.mozkhan.shop.data.MIGRATION_6_7
 import com.mozkhan.shop.data.MIGRATION_7_8
 import com.mozkhan.shop.data.MIGRATION_8_9
+import com.mozkhan.shop.data.MIGRATION_9_10
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -163,9 +164,21 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate9To10_productsStartWithoutTags() {
+        val db = helper.createDatabase("mig910.db", 9)
+        db.execSQL(
+            "INSERT INTO products (id,name,barcode,category,unit,buyPrice,sellPrice,minStock,fingerprints,favorite,deleted,updatedAt,boxBarcode,boxSize,boxBuyPrice,boxSellPrice,trackStock,code,kind) " +
+                "VALUES ('p1','وینستون','1','سیگار','PIECE',10,20,0,'',0,0,5,NULL,0,0,0,1,'1','GOODS')",
+        )
+        db.close()
+        val m = helper.runMigrationsAndValidate("mig910.db", 10, true, MIGRATION_9_10)
+        m.query("SELECT tags, sellPrice FROM products WHERE id='p1'").use { c -> c.moveToFirst(); assertEquals("", c.getString(0)); assertEquals(20L, c.getLong(1)) }
+    }
+
+    @Test
     fun versionConstantMatchesDatabase() {
         // AppDb.VERSION drives the pre-migration safety copy: it must follow the @Database version
-        assertEquals(9, AppDb.VERSION)
+        assertEquals(10, AppDb.VERSION)
     }
 
     @Test

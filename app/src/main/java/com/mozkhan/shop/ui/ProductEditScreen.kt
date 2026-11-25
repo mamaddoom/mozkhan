@@ -133,6 +133,8 @@ fun ProductEditScreen(
     var stockIn by remember { mutableStateOf("") }
     var openingIsPurchase by remember { mutableStateOf(false) }
     var favorite by remember { mutableStateOf(coffeeCup || coffeeBulk) }
+    var tags by remember { mutableStateOf(listOf<String>()) }
+    var tagText by remember { mutableStateOf("") }
     val prints = remember { mutableStateListOf<String>() }
     val thumbs = remember { mutableStateListOf<Bitmap>() }
     val tokenCounts = remember { mutableStateMapOfTokens() }
@@ -173,6 +175,7 @@ fun ProductEditScreen(
                 raw = r
                 name = r.name; code = r.code; barcodeText = r.barcode.orEmpty(); category = r.category; measure = r.unit
                 buy = r.buyPrice; sell = r.sellPrice; favorite = r.favorite; trackStock = r.trackStock
+                tags = com.mozkhan.shop.util.Tags.parse(r.tags)
                 hasBox = r.boxSize > 1; boxCode = r.boxBarcode.orEmpty(); boxSize = if (r.boxSize > 1) r.boxSize.toString() else "10"
                 boxBuy = r.boxBuyPrice; boxSell = r.boxSellPrice
                 minStock = if (r.minStock > 0) (if (r.unit != Measure.PIECE) r.minStock / 1000 else r.minStock).toString().removeSuffix(".0") else ""
@@ -284,7 +287,7 @@ fun ProductEditScreen(
                     fingerprints = prints.joinToString("|"), favorite = favorite,
                     boxBarcode = if (boxed) bc else null, boxSize = if (boxed) size else 0,
                     boxBuyPrice = if (boxed) boxBuy else 0, boxSellPrice = if (boxed) boxSell else 0,
-                    trackStock = trackStock, code = c,
+                    trackStock = trackStock, code = c, tags = com.mozkhan.shop.util.Tags.join(com.mozkhan.shop.util.Tags.add(tags, tagText)),
                 )
                 val delta = if (trackStock) Fmt.parseDouble(stockIn) * factor else 0.0
                 // written directly (not fire-and-forget) so the guard stays up until the row really exists
@@ -462,6 +465,23 @@ fun ProductEditScreen(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items((cats + category).distinct()) { c -> FilterChip(category == c, { category = c; dirty = true }, label = { Text(c) }) }
             }
+            // tags: what is on the product, plus suggestions (existing tags its name holds, then the popular ones of its category)
+            val T = com.mozkhan.shop.util.Tags
+            val tagIndex = remember(allProducts) { allProducts.filter { it.id != id }.map { Triple(it.name, it.category, it.tagList) } }
+            val tagHints = remember(name, category, tagIndex, tags) { T.forNew(name, category, tagIndex).filter { !T.has(tags, it) } }
+            Text("تگ‌ها (برای پیدا کردن و ویرایش گروهی)", style = MaterialTheme.typography.labelLarge)
+            if (tags.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(tags) { t -> FilterChip(true, { tags = T.remove(tags, t); dirty = true }, label = { Text("# $t  ✕") }) }
+            }
+            if (tagHints.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(tagHints) { t -> FilterChip(false, { tags = T.add(tags, t); dirty = true }, label = { Text("+ $t") }) }
+            }
+            AppField(
+                tagText, { tagText = it }, "تگ جدید (مثلاً وینستون)", Modifier.fillMaxWidth(),
+                trailing = {
+                    TextButton(enabled = T.clean(tagText).isNotEmpty(), onClick = { tags = T.add(tags, tagText); tagText = ""; dirty = true }) { Text("افزودن") }
+                },
+            )
             if (!coffeeBulk && !coffeeCup && raw?.kind != KIND_DRINK) {
                 Text("نحوهٔ فروش", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
