@@ -56,6 +56,8 @@ data class Product(
     /** searchable, editable, unique product code (digits are stored as Latin digits) */
     @ColumnInfo(defaultValue = "") val code: String = "",
     @ColumnInfo(defaultValue = "GOODS") val kind: String = KIND_GOODS,
+    /** free labels for grouping and group editing (brand, family...), joined by '|' (see [com.mozkhan.shop.util.Tags]) */
+    @ColumnInfo(defaultValue = "") val tags: String = "",
 )
 
 /**
@@ -208,7 +210,9 @@ data class ProductWithStock(
     val trackStock: Boolean = true,
     val code: String = "",
     val kind: String = KIND_GOODS,
+    val tags: String = "",
 ) {
+    val tagList: List<String> get() = com.mozkhan.shop.util.Tags.parse(tags)
     /** weighed products are sold per KILOGRAM but counted in grams */
     val isWeight get() = unit == Measure.WEIGHT
     val isVolume get() = unit == Measure.VOLUME

@@ -35,6 +35,7 @@ import com.mozkhan.shop.util.Prices
 import com.mozkhan.shop.util.Ranges
 import com.mozkhan.shop.util.ReportCalc
 import com.mozkhan.shop.util.ScanDebouncer
+import com.mozkhan.shop.util.Tags
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -372,9 +373,11 @@ class MainVm(app: Application) : AndroidViewModel(app) {
      * field: "sell" | "buy" | "both". Carton prices follow the same rule.
      * Every product is re-read from the database, so no other field can be lost.
      */
-    fun bulkChange(ids: Set<String>?, category: String?, percent: Double?, amount: Long?, field: String) = launch {
+    fun bulkChange(ids: Set<String>?, category: String?, percent: Double?, amount: Long?, field: String, tag: String? = null) = launch {
         fun adj(v: Long, mult: Int = 1): Long = Prices.change(v, percent, amount, mult)
-        products.value.filter { (ids == null || it.id in ids) && (category == null || it.category == category) }.forEach { w ->
+        products.value.filter {
+            (ids == null || it.id in ids) && (category == null || it.category == category) && (tag == null || Tags.has(it.tagList, tag))
+        }.forEach { w ->
             val p = repo.raw(w.id) ?: return@forEach
             val b = p.boxSize.coerceAtLeast(1)
             repo.saveProduct(
@@ -386,6 +389,43 @@ class MainVm(app: Application) : AndroidViewModel(app) {
                 ),
             )
         }
+    }
+
+    // ------------------------------------------------------------------ tags (group editing)
+    /** every tag in use, most used first */
+    val allTags: StateFlow<List<String>> = products.map { l ->
+        l.flatMap { it.tagList }.groupBy { Tags.key(it) }.values.sortedByDescending { it.size }.map { it.first() }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** adds [tag] to these products; [done] gets how many changed */
+    fun addTag(ids: Collection<String>, tag: String, done: (Int) -> Unit = {}) = launch {
+        val n = repo.retag(ids) { Tags.add(it, tag) }; done(n)
+    }
+
+    fun removeTag(ids: Collection<String>, tag: String, done: (Int) -> Unit = {}) = launch {
+        val n = repo.retag(ids) { Tags.remove(it, tag) }; done(n)
+    }
+
+    /** auto tagging: every (tag -> product ids) pair at once, one transaction per tag */
+    fun applyTags(plan: List<Pair<String, Collection<String>>>, done: (Int) -> Unit = {}) = launch {
+        val changed = HashSet<String>()
+        for ((tag, ids) in plan) {
+            val before = ids.toSet()
+            if (repo.retag(before) { Tags.add(it, tag) } > 0) changed += before
+        }
+        done(changed.size)
+    }
+
+    /** renames a tag on every product (merging it into an existing one with that name) */
+    fun renameTag(old: String, new: String) = launch {
+        val ids = products.value.filter { Tags.has(it.tagList, old) }.map { it.id }
+        repo.retag(ids) { Tags.add(Tags.remove(it, old), new) }
+    }
+
+    /** moves the chosen products to another category (group editing) */
+    fun setCategory(ids: Collection<String>, category: String) = launch {
+        val c = category.trim().ifEmpty { return@launch }
+        ids.forEach { id -> val p = repo.raw(id) ?: return@forEach; if (p.category != c) repo.saveProduct(p.copy(category = c)) }
     }
 
     // ------------------------------------------------------------------ report filters (shared by Reports & Inventory)
