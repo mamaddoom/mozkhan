@@ -97,6 +97,9 @@ interface StockDao {
     @Query("SELECT COUNT(*) FROM stock_moves WHERE productId = :productId")
     suspend fun countMoves(productId: String): Int
 
+    @Query("SELECT * FROM stock_moves WHERE reason = 'PURCHASE'")
+    suspend fun purchaseMoves(): List<StockMove>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDoc(d: StockDoc)
 
@@ -162,7 +165,7 @@ interface SaleDao {
                   SUM(i.qty * i.unitPrice) AS revenue, SUM(i.qty * i.unitCost) AS cost
            FROM sale_items i JOIN sales s ON s.id = i.saleId
            WHERE s.voided = 0 AND s.ts BETWEEN :from AND :to
-           GROUP BY i.productId ORDER BY revenue DESC LIMIT :limit"""
+           GROUP BY i.productId ORDER BY (CASE WHEN i.isWeight = 1 THEN SUM(i.qty) / 1000.0 ELSE SUM(i.qty) END) DESC, revenue DESC LIMIT :limit"""
     )
     fun observeTop(from: Long, to: Long, limit: Int): Flow<List<TopProduct>>
 
@@ -177,6 +180,32 @@ interface SaleDao {
 
     @Query("SELECT * FROM sales WHERE customerId = :id AND payment = 'CREDIT' ORDER BY ts DESC")
     fun observeCreditSales(id: String): Flow<List<Sale>>
+
+    // ---- the invoices tab: filtered, newest first, loaded page by page (the same filter feeds the list, its count and its totals)
+    /** [pay] '' = every method; [withVoided] 1 = cancelled invoices too; [q] '' = no text filter (note, seller, goods names); [amount] -1 = none */
+    @Query(
+        """SELECT s.* FROM sales s WHERE s.ts BETWEEN :from AND :to
+           AND (:pay = '' OR s.payment = :pay) AND (:withVoided = 1 OR s.voided = 0)
+           AND (:q = '' OR s.note LIKE '%' || :q || '%' OR s.deviceName LIKE '%' || :q || '%' OR s.total = :amount
+                OR EXISTS (SELECT 1 FROM sale_items i WHERE i.saleId = s.id AND i.name LIKE '%' || :q || '%'))
+           ORDER BY s.ts DESC LIMIT :limit"""
+    )
+    suspend fun page(from: Long, to: Long, pay: String, withVoided: Int, q: String, amount: Long, limit: Int): List<Sale>
+
+    /** how many invoices match the filter, and the revenue / cost of the live ones among them */
+    @Query(
+        """SELECT COUNT(*) AS count, COALESCE(SUM(CASE WHEN s.voided = 0 THEN s.total ELSE 0 END),0) AS revenue,
+                  COALESCE(SUM(CASE WHEN s.voided = 0 THEN s.cost ELSE 0 END),0) AS cost
+           FROM sales s WHERE s.ts BETWEEN :from AND :to
+           AND (:pay = '' OR s.payment = :pay) AND (:withVoided = 1 OR s.voided = 0)
+           AND (:q = '' OR s.note LIKE '%' || :q || '%' OR s.deviceName LIKE '%' || :q || '%' OR s.total = :amount
+                OR EXISTS (SELECT 1 FROM sale_items i WHERE i.saleId = s.id AND i.name LIKE '%' || :q || '%'))"""
+    )
+    suspend fun pageTotals(from: Long, to: Long, pay: String, withVoided: Int, q: String, amount: Long): Totals
+
+    /** changes whenever an invoice is added, cancelled or arrives from another phone: the open list reloads itself */
+    @Query("SELECT COALESCE(MAX(updatedAt),0) + COUNT(*) FROM sales")
+    fun observeVersion(): Flow<Long>
 }
 
 @Dao

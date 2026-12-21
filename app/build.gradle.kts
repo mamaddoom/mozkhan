@@ -10,7 +10,7 @@ if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
-val appVersionName = "2.3"
+val appVersionName = "2.4"
 
 // installable files are named MozKhan-<version>-debug.apk / MozKhan-<version>-release.apk
 base { archivesName.set("MozKhan-$appVersionName") }
@@ -41,6 +41,13 @@ android {
     }
 
     buildTypes {
+        // side-by-side TEST app: own package (com.mozkhan.shop.test), own name, own local database; never touches the real shop app
+        create("staging") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+            matchingFallbacks += "debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

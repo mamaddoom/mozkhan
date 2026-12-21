@@ -7,6 +7,11 @@ import android.content.Context
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -18,6 +23,8 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.QueryStats
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -71,7 +78,7 @@ private val tabs = listOf(
     Tab("home", "خانه", Icons.Filled.Home, Icons.Outlined.Home),
     Tab("sell", "فروش", Icons.Filled.PointOfSale, Icons.Outlined.PointOfSale),
     Tab("products", "کالاها", Icons.Filled.Inventory2, Icons.Outlined.Inventory2),
-    Tab("reports", "گزارش", Icons.Filled.QueryStats, Icons.Outlined.QueryStats),
+    Tab("invoices", "فاکتورها", Icons.Filled.ReceiptLong, Icons.Outlined.ReceiptLong),
     Tab("more", "بیشتر", Icons.Filled.MoreHoriz, Icons.Outlined.MoreHoriz),
 )
 
@@ -87,14 +94,14 @@ private fun NavHostController.goTab(route: String) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AppRoot(vm: MainVm, activity: Activity) {
     val ctx = LocalContext.current
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
-    val showBar = route == null || tabs.any { it.route == route }
+    val showBar = route == null || route == "reports" || tabs.any { it.route == route }
 
     // a "sales only" phone cannot define or edit goods (the main phone does that)
     val salesOnly by vm.prefs.salesOnly.collectAsState()
@@ -107,7 +114,7 @@ fun AppRoot(vm: MainVm, activity: Activity) {
     }
     var crash by remember { mutableStateOf(CrashLog.read(ctx)) }
     crash?.let { text ->
-        AlertDialog(
+        ImeAlertDialog(
             onDismissRequest = { CrashLog.clear(ctx); crash = null },
             title = { Text("برنامه بار قبل با خطا بسته شد") },
             text = {
@@ -130,7 +137,7 @@ fun AppRoot(vm: MainVm, activity: Activity) {
     val upd by vm.updater.state.collectAsState()
     var updDismissed by remember { mutableStateOf(false) }
     if (upd.available && !updDismissed) {
-        AlertDialog(
+        ImeAlertDialog(
             onDismissRequest = { updDismissed = true },
             title = { Text("نسخهٔ جدید آماده است") },
             text = {
@@ -179,12 +186,19 @@ fun AppRoot(vm: MainVm, activity: Activity) {
         }
     }
 
+    // Keyboard: while it is open the bottom bar is hidden and the whole content is lifted above it, so every screen can scroll to
+    // what is under the keyboard (before, the keyboard covered the bottom of the page and it could not be reached).
+    // the day rolls over (reports, invoices) while the app is on screen; nothing runs in the background
+    EveryWhileVisible(60_000) { vm.refreshToday() }
+    val imeOpen = WindowInsets.isImeVisible
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        // all insets (status bar, navigation bar, keyboard) are applied explicitly on the content below
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (showBar) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+            if (showBar && !imeOpen) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                 tabs.forEach { t ->
-                    val sel = route == t.route
+                    val sel = route == t.route || (t.route == "more" && route == "reports")
                     NavigationBarItem(
                         selected = sel,
                         onClick = { nav.goTab(t.route) },
@@ -195,7 +209,10 @@ fun AppRoot(vm: MainVm, activity: Activity) {
             }
         },
     ) { pad ->
-        PullToRefreshBox(isRefreshing = refreshing, onRefresh = onPullRefresh, state = pullState, modifier = Modifier.padding(pad).statusBarsPadding()) {
+        PullToRefreshBox(
+            isRefreshing = refreshing, onRefresh = onPullRefresh, state = pullState,
+            modifier = Modifier.padding(pad).statusBarsPadding().then(if (showBar) Modifier else Modifier.navigationBarsPadding()).imePadding(),
+        ) {
         NavHost(
             nav, startDestination = "home", modifier = Modifier,
             // no 700ms cross-fade between screens: switching tabs is instant
@@ -206,13 +223,19 @@ fun AppRoot(vm: MainVm, activity: Activity) {
                 HomeScreen(vm, onGo = { nav.goTab(it) }, onNew = { if (salesOnly) deny() else nav.navigate(editRoute()) })
             }
             composable("sell") {
-                SellScreen(vm, onDefine = { code -> if (salesOnly) deny() else nav.navigate(editRoute(barcode = code)) }, onDefinePreset = { p -> if (salesOnly) deny() else nav.navigate(editRoute(preset = p)) })
+                SellScreen(
+                    vm, onDefine = { code -> if (salesOnly) deny() else nav.navigate(editRoute(barcode = code)) },
+                    onDefinePreset = { p -> if (salesOnly) deny() else nav.navigate(editRoute(preset = p)) },
+                    onOpenLoose = { if (salesOnly) deny() else nav.navigate("loose") { launchSingleTop = true } },
+                )
             }
+            composable("invoices") { InvoicesScreen(vm) }
+            composable("loose") { LooseScreen(vm, onBack = { nav.popBackStack() }) }
             composable("products") {
                 ProductsScreen(vm, onEdit = { id -> if (salesOnly) deny() else nav.navigate(editRoute(id = id)) }, onNew = { if (salesOnly) deny() else nav.navigate(editRoute()) }, canManage = !salesOnly)
             }
             composable("reports") { ReportsScreen(vm) }
-            composable("more") { MoreScreen(vm, onGo = { r -> if (salesOnly && (r == "cafe" || r == "exits" || r == "cheques" || r == "buy")) deny() else nav.navigate(r) { launchSingleTop = true } }) }
+            composable("more") { MoreScreen(vm, onGo = { r -> if (salesOnly && (r == "cafe" || r == "exits" || r == "cheques" || r == "buy" || r == "loose")) deny() else if (r == "reports") nav.goTab(r) else nav.navigate(r) { launchSingleTop = true } }) }
             composable("settings") { SettingsScreen(vm, activity, onBack = { nav.popBackStack() }) }
             composable("credit") { CreditScreen(vm, onBack = { nav.popBackStack() }) }
             composable("inventory") { InventoryScreen(vm, onBack = { nav.popBackStack() }, onEdit = { if (salesOnly) deny() else nav.navigate(editRoute(id = it)) }) }

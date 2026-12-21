@@ -38,7 +38,7 @@ fun InventoryScreen(vm: MainVm, onBack: () -> Unit, onEdit: (String) -> Unit) {
     val d by vm.inventory.collectAsState()
     var query by remember { mutableStateOf("") }
     val q = Fmt.normalize(query).trim()
-    val shown = d.list.filter { q.isEmpty() || it.name.contains(q, true) || it.barcode?.contains(q) == true || it.code.contains(q, true) }
+    val shown = d.list.filter { it.matches(q) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -104,7 +104,7 @@ fun InventoryScreen(vm: MainVm, onBack: () -> Unit, onEdit: (String) -> Unit) {
         }
         item { SectionTitle("همهٔ کالاها") }
         item {
-            AppField(query, { query = it }, "جستجو در کالاها", Modifier.fillMaxWidth(),
+            AppField(query, { query = it }, "جستجو در کالاها (اسم، بارکد، کد، تگ)", Modifier.fillMaxWidth(),
                 leading = { Icon(Icons.Filled.Search, null) },
                 trailing = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "پاک کردن") } })
         }

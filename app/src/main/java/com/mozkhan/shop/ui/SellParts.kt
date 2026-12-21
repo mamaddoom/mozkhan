@@ -58,9 +58,9 @@ fun ScanFrame(visual: Boolean) {
     val color = if (visual) Color(0xFF22D3EE) else Color.White
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width * 0.62f
-        val h = size.height * 0.56f
+        val h = size.height * 0.46f
         val l = (size.width - w) / 2
-        val t = (size.height - h) / 2
+        val t = (size.height - h) / 2 - 10.dp.toPx() // a little above centre: the hint pill lives at the bottom edge
         val len = 26.dp.toPx()
         val sw = 3.dp.toPx()
         fun corner(x: Float, y: Float, dx: Float, dy: Float) {
@@ -145,10 +145,28 @@ fun PendingSheet(p: Pending.Found, cur: Currency, vm: MainVm) {
             )
         }
         if (prod.isWeight) {
-            NumberField("وزن", gramText, { gramText = it; qty = Fmt.parseDouble(it) }, Modifier.fillMaxWidth(), suffix = "گرم")
+            // two inputs, kept in step: the weight in grams and the amount of money (the price is per kilo)
+            var amount by remember(prod.id) { mutableStateOf(Math.round(100 * price / 1000.0)) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                NumberField(
+                    "وزن", gramText,
+                    { gramText = it; qty = Fmt.parseDouble(it); amount = Math.round(qty * price / 1000.0) },
+                    Modifier.weight(1f), suffix = "گرم",
+                )
+                MoneyField(
+                    "مبلغ", amount, cur,
+                    { amount = it; if (price > 0) { qty = it * 1000.0 / price; gramText = gramsText(qty) } },
+                    Modifier.weight(1f),
+                )
+            }
+            Text("وزن را بزنید تا مبلغ حساب شود، یا مبلغ را بزنید تا وزن حساب شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(listOf(50, 100, 250, 500, 1000)) { g ->
-                    FilterChip(selected = qty == g.toDouble(), onClick = { qty = g.toDouble(); gramText = g.toString() }, label = { Text(Fmt.digits(g.toString()) + " گرم") })
+                    FilterChip(
+                        selected = qty == g.toDouble(),
+                        onClick = { qty = g.toDouble(); gramText = g.toString(); amount = Math.round(qty * price / 1000.0) },
+                        label = { Text(Fmt.digits(g.toString()) + " گرم") },
+                    )
                 }
             }
         } else {
@@ -167,6 +185,30 @@ fun PendingSheet(p: Pending.Found, cur: Currency, vm: MainVm) {
             contentPadding = PaddingValues(14.dp),
         ) { Text("افزودن به فاکتور  (${Fmt.money(line.total, cur)})", style = MaterialTheme.typography.titleSmall) }
     }
+}
+
+/** grams as typed text: whole numbers plain, otherwise at most 2 decimals */
+internal fun gramsText(g: Double): String =
+    if (g == Math.floor(g)) g.toLong().toString() else String.format(java.util.Locale.US, "%.2f", g).trimEnd('0').trimEnd('.')
+
+/** A free amount for the invoice (with or without goods): the amount and an optional title ("بسته‌بندی", "ارسال"…). */
+@Composable
+fun CustomAmountDialog(cur: Currency, onDismiss: () -> Unit, onOk: (Long, String) -> Unit) {
+    var amount by remember { mutableStateOf(0L) }
+    var title by remember { mutableStateOf("") }
+    ImeAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("مبلغ دلخواه") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MoneyField("مبلغ", amount, cur, { amount = it }, Modifier.fillMaxWidth())
+                AppField(title, { title = it }, "توضیح (اختیاری)", Modifier.fillMaxWidth())
+                Text("این مبلغ به فاکتور اضافه می‌شود و در گزارش فروش حساب می‌شود؛ موجودی کالایی کم نمی‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(enabled = amount > 0, onClick = { onOk(amount, title); onDismiss() }) { Text("افزودن به فاکتور") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } },
+    )
 }
 
 @Composable
@@ -210,7 +252,7 @@ fun CartRow(line: CartLine, cur: Currency, vm: MainVm) {
 @Composable
 fun NumberDialog(title: String, initial: String, suffix: String, onDismiss: () -> Unit, decimal: Boolean = true, onOk: (Double) -> Unit) {
     var v by remember { mutableStateOf(initial) }
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { NumberField("مقدار", v, { v = it }, Modifier.fillMaxWidth(), suffix = suffix, decimal = decimal) },

@@ -619,7 +619,7 @@ fun VoiceDefineDialog(cur: Currency, onDismiss: () -> Unit, onApply: (VoiceParse
         if (applyWhenDone && !v.listening && v.heard == null) { applyWhenDone = false; apply() }
     }
 
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = {},
         properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = true),
         title = { Text("تعریف کالا با صدا") },

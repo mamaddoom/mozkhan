@@ -124,7 +124,21 @@ data class CartLine(val product: ProductWithStock, val qty: Double, val price: L
         }
     val total: Long get() = Math.round(pieces * unitPrice)
     val cost: Long get() = Math.round(pieces * unitCost)
-    val key: String get() = product.id + "@" + price + if (box) "#box" else ""
+    /** free-amount lines of different titles stay separate lines */
+    val key: String get() = product.id + "@" + price + (if (box) "#box" else "") + (if (product.id == CUSTOM_ID) "~" + product.name else "")
+}
+
+/** Everything the "make loose pieces" flow needs to know about one conversion (pure, unit-testable). */
+data class LoosePlan(val totalPieces: Int, val costPerPiece: Double)
+
+object Loose {
+    fun plan(packs: Int, piecesPerPack: Int, packBuyPrice: Long): LoosePlan {
+        val total = packs.coerceAtLeast(0) * piecesPerPack.coerceAtLeast(0)
+        val cost = if (piecesPerPack > 0) packBuyPrice.toDouble() / piecesPerPack else 0.0
+        return LoosePlan(total, cost)
+    }
+
+    fun nameOf(source: String) = source.trim() + LOOSE_SUFFIX
 }
 
 class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
@@ -280,6 +294,60 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         }
     }
 
+    /**
+     * Points purchase documents at a cheque (or, with [chequeId] = null, back to "cash"). One cheque may pay many purchases.
+     * Only live PURCHASE documents are touched. Returns how many documents changed.
+     */
+    suspend fun linkPurchases(chequeId: String?, docIds: Collection<String>): Int {
+        if (docIds.isEmpty()) return 0
+        var n = 0
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+            val changed = docIds.distinct().chunked(500).flatMap { db.stock().docsIn(it) }
+                .filter { it.kind == "PURCHASE" && !it.voided && it.chequeId != chequeId }
+                .map { it.copy(chequeId = chequeId, updatedAt = maxOf(now, it.updatedAt + 1)) }
+            if (changed.isNotEmpty()) {
+                db.stock().insertDocs(changed)
+                sync.enqueue(DOCS, changed.map { it.id })
+            }
+            n = changed.size
+        }
+        return n
+    }
+
+    // ------------------------------------------------------------ pack -> loose pieces
+    /**
+     * Opens [packs] pack(s) of [sourceId] and puts [piecesPerPack] x [packs] loose pieces on sale at [pricePerPiece].
+     * The loose product ("<name> (دانه‌ای)", tag "دانه‌ای") is created on the first conversion and reused afterwards.
+     * The pack leaves the stock WITHOUT any money in the reports (a conversion document, never counted as a loss); the money
+     * is counted when the loose pieces are sold. Returns the loose product.
+     */
+    suspend fun makeLoose(sourceId: String, packs: Int, piecesPerPack: Int, pricePerPiece: Long): Product {
+        require(packs >= 1 && piecesPerPack >= 1) { "تعداد بسته و تعداد دانه باید بیشتر از صفر باشد" }
+        require(pricePerPiece > 0) { "قیمت هر دانه را وارد کنید" }
+        val src = db.products().raw(sourceId) ?: error("کالا پیدا نشد")
+        require(src.unit == Measure.PIECE) { "فقط کالاهای عددی را می‌شود دانه‌ای کرد" }
+        val now = System.currentTimeMillis()
+        val plan = Loose.plan(packs, piecesPerPack, src.buyPrice)
+        val looseName = Loose.nameOf(src.name)
+        val existing = db.products().allRaw().firstOrNull { !it.deleted && it.name.trim().equals(looseName, true) }
+        val tags = com.mozkhan.shop.util.Tags.join(com.mozkhan.shop.util.Tags.add(com.mozkhan.shop.util.Tags.parse(existing?.tags ?: src.tags), TAG_LOOSE))
+        val loose = (existing ?: Product(newId(), looseName, null, src.category, Measure.PIECE, code = nextCode(), favorite = true)).copy(
+            buyPrice = Math.round(plan.costPerPiece), sellPrice = pricePerPiece, trackStock = true, kind = KIND_GOODS,
+            tags = tags, updatedAt = now,
+        )
+        val doc = StockDoc(newId(), now, DOC_LOOSE, "${src.name} ← ${packs} بسته", packs * src.buyPrice, updatedAt = now)
+        val out = StockMove(newId(), src.id, -packs.toDouble(), MOVE_LOOSE_OUT, doc.id, now, src.buyPrice.toDouble())
+        val into = StockMove(newId(), loose.id, plan.totalPieces.toDouble(), MOVE_LOOSE_IN, doc.id, now, plan.costPerPiece)
+        db.withTransaction {
+            db.products().upsert(loose)
+            db.stock().insertDoc(doc)
+            db.stock().insertAll(listOf(out, into))
+            sync.enqueue(PRODUCTS, loose.id); sync.enqueue(DOCS, doc.id); sync.enqueue(MOVES, listOf(out.id, into.id))
+        }
+        return loose
+    }
+
     // ------------------------------------------------------------ cheques (given to suppliers)
     val cheques = db.cheques().observe()
 
@@ -411,6 +479,14 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         }
     }
 
+    suspend fun salesPage(from: Long, to: Long, pay: String, withVoided: Boolean, q: String, amount: Long, limit: Int) =
+        db.sales().page(from, to, pay, if (withVoided) 1 else 0, q, amount, limit)
+    suspend fun salesPageTotals(from: Long, to: Long, pay: String, withVoided: Boolean, q: String, amount: Long) =
+        db.sales().pageTotals(from, to, pay, if (withVoided) 1 else 0, q, amount)
+    fun salesVersion() = db.sales().observeVersion()
+    suspend fun purchaseMoves() = db.stock().purchaseMoves()
+    suspend fun allDocs() = db.stock().allDocs()
+
     suspend fun itemsOf(saleId: String) = db.sales().itemsOf(saleId)
     fun observeItemsOf(saleId: String) = db.sales().observeItemsOf(saleId)
     fun recentSales(n: Int) = db.sales().observeRecent(n)
@@ -450,7 +526,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
      * document's basis (sell price for SELL, otherwise the buy cost recorded with the move).
      */
     suspend fun exitItems(d: StockDoc): List<SaleItem> =
-        db.stock().movesOf(d.id).filter { it.reason == "EXIT" && it.qty < 0 }.map { m ->
+        db.stock().movesOf(d.id).filter { (it.reason == "EXIT" || it.reason == MOVE_LOOSE_OUT) && it.qty < 0 }.map { m ->
             val p = db.products().raw(m.productId)
             val measured = p != null && p.unit != Measure.PIECE
             val sell = p?.let { if (measured) it.sellPrice / 1000.0 else it.sellPrice.toDouble() } ?: 0.0
@@ -460,7 +536,9 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         }
 
     suspend fun exitLines(docId: String): List<Pair<String, Double>> =
-        db.stock().movesOf(docId).filter { it.reason == "EXIT" && it.qty < 0 }.map { m -> (db.products().raw(m.productId)?.name ?: "؟") to -m.qty }
+        db.stock().movesOf(docId).filter { (it.reason == "EXIT" || it.reason == MOVE_LOOSE_OUT) && it.qty < 0 }.map { m -> (db.products().raw(m.productId)?.name ?: "؟") to -m.qty } +
+            // a conversion document also shows the loose pieces it created
+            db.stock().movesOf(docId).filter { it.reason == MOVE_LOOSE_IN && it.qty > 0 }.map { m -> ("دانه‌ای: " + (db.products().raw(m.productId)?.name ?: "؟")) to m.qty }
 
     /**
      * Cancels an exit document (goods taken out by mistake): the goods come back with reversing EXIT moves (+qty, so
@@ -470,8 +548,14 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         val d = db.stock().doc(docId) ?: return
         if (d.voided || d.kind == "PURCHASE") return
         val now = maxOf(System.currentTimeMillis(), d.updatedAt + 1)
-        val rev = db.stock().movesOf(docId).filter { it.reason == "EXIT" && it.qty < 0 }
-            .map { StockMove(newId(), it.productId, -it.qty, "EXIT", docId, now, it.unitCost) }
+        // a conversion document is undone move by move (the pack comes back, the loose pieces leave); a normal exit gives its goods back
+        val rev = if (d.kind == DOC_LOOSE) {
+            db.stock().movesOf(docId).filter { it.reason == MOVE_LOOSE_OUT || it.reason == MOVE_LOOSE_IN }
+                .map { StockMove(newId(), it.productId, -it.qty, it.reason, docId, now, it.unitCost) }
+        } else {
+            db.stock().movesOf(docId).filter { it.reason == "EXIT" && it.qty < 0 }
+                .map { StockMove(newId(), it.productId, -it.qty, "EXIT", docId, now, it.unitCost) }
+        }
         db.withTransaction {
             db.stock().voidDoc(docId, now)
             db.stock().insertAll(rev)

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,7 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddShoppingCart
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Coffee
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.ImageSearch
@@ -49,6 +53,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,9 +80,9 @@ import com.mozkhan.shop.util.Fmt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) -> Unit) {
+fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) -> Unit, onOpenLoose: () -> Unit = {}) {
     val ctx = LocalContext.current
     val cur by vm.currency.collectAsState()
     val cart by vm.cart.collectAsState()
@@ -101,7 +107,12 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
     var query by remember { mutableStateOf("") }
     var showCheckout by remember { mutableStateOf(false) }
     var showVoice by remember { mutableStateOf(false) }
+    var showCustom by remember { mutableStateOf(false) }
     val snack = remember { SnackbarHostState() }
+    // while the keyboard is open the camera makes room: the list, the search results and the checkout bar stay reachable
+    val imeOpen = WindowInsets.isImeVisible
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var shareSale by remember { mutableStateOf<com.mozkhan.shop.data.Sale?>(null) }
     val scope = rememberCoroutineScope()
     // recomposes the overlay text when the image model finishes loading (or fails)
@@ -111,7 +122,7 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
     val cost = cart.sumOf { it.cost }
     val total = (subtotal - discount).coerceAtLeast(0)
     val hasPrints = remember(products) { products.any { it.hasPrints } }
-    val cameraActive = cameraOn && tab == 0 && hasCam
+    val cameraActive = cameraOn && tab == 0 && hasCam && !imeOpen
 
     // battery: the camera switches itself off after a quiet period (setting), and while any sheet is open it is paused
     LaunchedEffect(cameraActive, idleSec) {
@@ -124,16 +135,20 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    // the page itself holds focus after a pick; with focus merely cleared, Android handed it back to the search field (and its keyboard)
+    // as soon as the confirm sheet closed
+    val rootFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    Box(Modifier.fillMaxSize().focusRequester(rootFocus).focusable()) {
         Column(Modifier.fillMaxSize()) {
             // ------------------------------------------------------------- tabs
             Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(tab == 0, { tab = 0 }, label = { Text("اسکن و فروش") }, leadingIcon = { Icon(Icons.Filled.QrCodeScanner, null, Modifier.size(18.dp)) })
                 FilterChip(tab == 1, { tab = 1 }, label = { Text("قهوه") }, leadingIcon = { Icon(Icons.Filled.Coffee, null, Modifier.size(18.dp)) })
+                FilterChip(tab == 2, { tab = 2 }, label = { Text("دانه‌ای") }, leadingIcon = { Icon(Icons.Filled.CallSplit, null, Modifier.size(18.dp)) })
             }
 
             // ------------------------------------------------------------- camera
-            if (tab == 0) {
+            if (tab == 0 && !imeOpen) {
                 if (cameraOn) {
                     Box(
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(190.dp)
@@ -167,11 +182,11 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
                         Text(
                             when {
                                 !visualOn -> "بارکد را جلوی دوربین بگیرید"
-                                !hasPrints -> "هنوز کالایی عکس مرجع ندارد: از صفحهٔ هر کالا چند عکس ثبت کنید"
+                                !hasPrints -> "هنوز عکس مرجعی ثبت نشده (از صفحهٔ کالا)"
                                 modelVer >= 0 && !com.mozkhan.shop.ml.ImageFingerprint.modelReady -> com.mozkhan.shop.ml.ImageFingerprint.status()
                                 else -> "بارکد یا خود کالا را جلوی دوربین بگیرید"
                             },
-                            color = Color.White, style = MaterialTheme.typography.labelMedium,
+                            color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1,
                             modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp)
                                 .background(Color.Black.copy(alpha = 0.45f), CircleShape).padding(horizontal = 12.dp, vertical = 4.dp),
                         )
@@ -224,19 +239,21 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
                         )
                     }
                     item(key = "search") {
-                        AppField(query, { query = it; vm.touch() }, "جستجوی کالا (نام یا بارکد)", Modifier.fillMaxWidth(),
+                        AppField(query, { query = it; vm.touch() }, "جستجوی کالا (نام، بارکد یا تگ)", Modifier.fillMaxWidth(),
                             leading = { Icon(Icons.Filled.Search, null) },
                             trailing = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "پاک کردن") } else IconButton({ showVoice = true; vm.touch() }) { Icon(Icons.Filled.Mic, "دستیار صوتی", tint = MaterialTheme.colorScheme.primary) } })
                     }
                     val q = Fmt.normalize(query).trim()
                     if (q.isNotEmpty()) {
                         // exact code / barcode first, then names that start with the query, then the rest
+                        // (tags are searched too: typing a brand finds all its goods)
                         val res = products.asSequence()
-                            .filter { it.name.contains(q, true) || it.barcode?.contains(q) == true || it.boxBarcode?.contains(q) == true || it.code.contains(q, true) }
+                            .filter { it.matches(q) }
                             .sortedBy { if (it.code.equals(q, true) || it.barcode == q || it.boxBarcode == q) 0 else if (it.name.startsWith(q, true)) 1 else 2 }
                             .take(8).toList()
                         if (res.isEmpty()) item(key = "nores") { Text("کالایی پیدا نشد", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        items(res, key = { "r" + it.id }) { p -> ProductRow(p, cur) { vm.pick(p); query = "" } }
+                        // the keyboard closes when a result is chosen, otherwise it keeps covering the confirm sheet and the invoice
+                        items(res, key = { "r" + it.id }) { p -> ProductRow(p, cur) { keyboard?.hide(); focus.clearFocus(); runCatching { rootFocus.requestFocus() }; vm.pick(p); query = "" } }
                     } else {
                         val quick = products.filter { it.favorite || it.barcode == null }.take(20)
                         if (quick.isNotEmpty()) item(key = "quick") {
@@ -248,6 +265,13 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
                             }
                         }
                     }
+                } else if (tab == 2) {
+                    // loose pieces (single cigarettes, papers…): ordinary goods tagged «دانه‌ای», made by opening a pack
+                    coffeeSection(
+                        title = "فروش دانه‌ای", hint = "هنوز بسته‌ای دانه‌ای نشده است. بسته را اسکن کنید یا جستجو کنید، تعداد دانه و قیمت هر دانه را بدهید تا اینجا برای فروش بیاید.",
+                        list = products.filter { it.isLoose }, cur = cur,
+                        onTap = { vm.pick(it) }, onDefine = onOpenLoose, defineLabel = "+ باز کردن بسته",
+                    )
                 } else {
                     coffeeSection(
                         title = "قهوه فله (کیلویی)", hint = "قهوهٔ فله را بر اساس وزن بفروشید؛ قیمت هر کیلو و موجودی ثبت می‌شود.",
@@ -265,6 +289,8 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
                 item(key = "carthead") {
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("فاکتور", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        // a free amount: with goods in the invoice or without any
+                        TextButton(onClick = { showCustom = true; vm.touch() }) { Icon(Icons.Filled.Edit, null, Modifier.size(16.dp)); Spacer(Modifier.size(4.dp)); Text("مبلغ دلخواه") }
                         if (cart.isNotEmpty()) TextButton(onClick = vm::clearCart) { Text("خالی کردن", color = MaterialTheme.colorScheme.error) }
                     }
                 }
@@ -294,6 +320,7 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
     }
 
     // ------------------------------------------------------------- confirm / unknown sheet (always visible, camera is paused meanwhile)
+    if (showCustom) CustomAmountDialog(cur, onDismiss = { showCustom = false }) { amount, title -> vm.addCustomAmount(amount, title) }
     if (showVoice) VoiceSellSheet(vm, onDismiss = { showVoice = false }) { msg -> scope.launch { snack.showSnackbar(msg) } }
     shareSale?.let { s -> ShareInvoiceDialog(vm, s) { shareSale = null } }
     pending?.let { p ->

@@ -3,6 +3,7 @@ package com.mozkhan.shop.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,9 +31,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,6 +45,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.TextButton
 import com.mozkhan.shop.util.Currency
 import com.mozkhan.shop.util.Fmt
 
@@ -90,6 +96,21 @@ fun EmptyState(icon: ImageVector, title: String, hint: String, modifier: Modifie
     }
 }
 
+/**
+ * The unit of a field ("گرم", "تومان"…) as a tiny note in the bottom corner of the box. It used to be a full-size suffix
+ * inside the box, which squeezed the number out of narrow fields (recipe amounts, stock counts).
+ */
+@Composable
+private fun UnitCorner(unit: String?, modifier: Modifier, endPad: Int = 12, field: @Composable (Modifier) -> Unit) {
+    Box(modifier) {
+        field(Modifier.fillMaxWidth())
+        if (!unit.isNullOrBlank()) Text(
+            unit, Modifier.align(Alignment.BottomEnd).padding(end = endPad.dp, bottom = 3.dp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+        )
+    }
+}
+
 /** Text field that formats a TOMAN value in the chosen currency with thousand separators while typing. */
 @Composable
 fun MoneyField(
@@ -102,21 +123,40 @@ fun MoneyField(
 ) {
     // what the user typed is kept (see Fmt.moneyInput): in RIAL mode the last digit would otherwise vanish
     var typed by remember { mutableStateOf("") }
-    OutlinedTextField(
-        value = Fmt.moneyInput(typed, toman, currency),
-        onValueChange = {
-            typed = Fmt.normalize(it).filter { c -> c.isDigit() }.take(Fmt.MONEY_DIGITS)
-            onChange(Fmt.parseMoney(typed, currency))
-        },
-        label = { Text(label) },
-        suffix = if (suffix) ({ Text(currency.fa) }) else null,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        shape = MaterialTheme.shapes.medium,
-        modifier = modifier,
-    )
+    val shown = Fmt.moneyInput(typed, toman, currency)
+    // the text is re-grouped with separators on every key, so the caret is pinned to the end: a String value let it land
+    // between the digits after a tap (and the next digit then went into the middle of the number)
+    var tfv by remember { mutableStateOf(TextFieldValue(shown, TextRange(shown.length))) }
+    if (tfv.text != shown) tfv = TextFieldValue(shown, TextRange(shown.length))
+    UnitCorner(if (suffix) currency.fa else null, modifier) { m ->
+        OutlinedTextField(
+            value = tfv,
+            onValueChange = {
+                if (it.text != tfv.text) {
+                    typed = Fmt.normalize(it.text).filter { c -> c.isDigit() }.take(Fmt.MONEY_DIGITS)
+                    onChange(Fmt.parseMoney(typed, currency))
+                }
+                val t = Fmt.moneyInput(typed, Fmt.parseMoney(typed, currency).takeIf { typed.isNotEmpty() } ?: toman, currency)
+                tfv = TextFieldValue(t, TextRange(t.length))
+            },
+            label = { Text(label, maxLines = 1) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            shape = MaterialTheme.shapes.medium,
+            modifier = m,
+        )
+    }
 }
 
+/** Shows 0-9 as Persian digits while the stored text stays plain digits (same look as the money fields; no effect on the numbers). */
+private val PersianDigits = androidx.compose.ui.text.input.VisualTransformation { t ->
+    androidx.compose.ui.text.input.TransformedText(androidx.compose.ui.text.AnnotatedString(Fmt.digits(t.text)), androidx.compose.ui.text.input.OffsetMapping.Identity)
+}
+
+/**
+ * Number entry. [suffix] (the unit) is drawn as a tiny corner note. With [allowNegative] the field accepts a leading minus
+ * and shows a "−/+" button, because many number keyboards have no minus key (stock corrections: negative = take away).
+ */
 @Composable
 fun NumberField(
     label: String,
@@ -125,17 +165,29 @@ fun NumberField(
     modifier: Modifier = Modifier,
     suffix: String? = null,
     decimal: Boolean = true,
+    allowNegative: Boolean = false,
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = { onChange(Fmt.normalize(it).filter { c -> c.isDigit() || (decimal && c == '.') }) },
-        label = { Text(label) },
-        suffix = suffix?.let { { Text(it) } },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number),
-        shape = MaterialTheme.shapes.medium,
-        modifier = modifier,
-    )
+    UnitCorner(suffix, modifier, endPad = if (allowNegative) 60 else 12) { m ->
+        OutlinedTextField(
+            value = value,
+            onValueChange = { raw ->
+                val n = Fmt.normalize(raw)
+                val neg = allowNegative && n.trimStart().let { it.startsWith("-") || it.startsWith("−") || it.startsWith("–") }
+                onChange((if (neg) "-" else "") + n.filter { c -> c.isDigit() || (decimal && c == '.') })
+            },
+            label = { Text(label, maxLines = 1) },
+            singleLine = true,
+            visualTransformation = PersianDigits,
+            trailingIcon = if (allowNegative) ({
+                TextButton(onClick = { onChange(if (value.startsWith("-")) value.removePrefix("-") else "-$value") }) {
+                    Text(if (value.startsWith("-")) "−" else "±", style = MaterialTheme.typography.titleMedium)
+                }
+            }) else null,
+            keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number),
+            shape = MaterialTheme.shapes.medium,
+            modifier = m,
+        )
+    }
 }
 
 @Composable
@@ -176,4 +228,45 @@ fun QtyStepper(qty: Double, onChange: (Double) -> Unit, modifier: Modifier = Mod
 @Composable
 fun ClickableRow(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Row(modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) { content() }
+}
+
+/**
+ * Runs [block] now and then every [periodMs] — but ONLY while the app is on screen (lifecycle STARTED). A plain
+ * `while (true) { delay() }` keeps waking the CPU for days after the shop put the phone down (battery).
+ */
+@Composable
+fun EveryWhileVisible(periodMs: Long, block: () -> Unit) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val current by androidx.compose.runtime.rememberUpdatedState(block)
+    androidx.compose.runtime.LaunchedEffect(owner, periodMs) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                current()
+                kotlinx.coroutines.delay(periodMs)
+            }
+        }
+    }
+}
+
+/** AlertDialog that rises above the keyboard so its fields and buttons stay reachable. */
+@Composable
+fun ImeAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    properties: androidx.compose.ui.window.DialogProperties =
+        androidx.compose.ui.window.DialogProperties(decorFitsSystemWindows = false),
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismissRequest,
+        confirmButton = confirmButton,
+        modifier = modifier.imePadding(),
+        dismissButton = dismissButton,
+        title = title,
+        text = text,
+        properties = properties,
+    )
 }

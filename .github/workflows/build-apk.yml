@@ -64,6 +64,8 @@ jobs:
         with:
           name: MozKhan-release-apk
           path: ${{ steps.ver.outputs.apk }}
+          # The APK is also kept in the GitHub Release, so keep the Actions artifact only briefly (saves Actions storage quota)
+          retention-days: 1
 
       # Release text: the Persian change notes of this version (release-notes/<version>.md) between markers;
       # the in-app updater shows the part between the markers before installing.

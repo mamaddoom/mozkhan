@@ -107,7 +107,7 @@ fun JalaliDateDialog(title: String, initial: Long, onDismiss: () -> Unit, onPick
     var d by remember { mutableIntStateOf(j0.d) }
     val len = Jalali.monthLength(y, m)
     if (d > len) d = len
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

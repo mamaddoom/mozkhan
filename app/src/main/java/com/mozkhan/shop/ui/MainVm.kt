@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -56,7 +57,37 @@ sealed interface Pending {
     data class Unknown(val code: String) : Pending
 }
 
-data class PurchaseRow(val docId: String, val ts: Long, val productName: String, val qty: Double, val unit: com.mozkhan.shop.data.Measure, val cost: Long, val supplier: String, val estimated: Boolean)
+data class PurchaseRow(
+    val docId: String, val ts: Long, val productName: String, val qty: Double, val unit: com.mozkhan.shop.data.Measure, val cost: Long,
+    val supplier: String, val estimated: Boolean,
+    /** the cheque this purchase was paid with (null = cash) */
+    val chequeId: String? = null,
+)
+
+/** Purchase lines (one per PURCHASE move of a live document), newest first. [cat] = only products of that category. */
+fun buildPurchaseRows(
+    moves: List<StockMove>, docMap: Map<String, com.mozkhan.shop.data.StockDoc>, byId: Map<String, ProductWithStock>, cat: String? = null,
+): List<PurchaseRow> = moves.filter { it.reason == "PURCHASE" && docMap[it.refId]?.voided != true }.mapNotNull { m ->
+    val p = byId[m.productId] ?: return@mapNotNull null
+    if (cat != null && p.category != cat) return@mapNotNull null
+    val est = m.unitCost <= 0.0
+    val cost = Math.round(m.qty * (if (est) p.baseCost else m.unitCost))
+    val d = docMap[m.refId]
+    PurchaseRow(m.refId ?: m.id, m.ts, p.name, m.qty, p.unit, cost, d?.note.orEmpty(), est, d?.chequeId)
+}.sortedByDescending { it.ts }
+
+/** What the invoices tab asks for. [range] 0 = today, 1 = last 7 days, 2 = this month, 3 = all time. */
+data class InvoiceFilter(val range: Int = 2, val pay: String = "", val withVoided: Boolean = false, val query: String = "")
+
+data class InvoiceList(
+    val sales: List<Sale> = emptyList(),
+    /** how many invoices match the filter in total (the list loads more as it is scrolled) */
+    val total: Int = 0,
+    val revenue: Long = 0,
+    val cost: Long = 0,
+    val hasMore: Boolean = false,
+    val loading: Boolean = true,
+)
 
 data class ReportData(
     val range: DateRange = Ranges.of(Period.MONTH, 0),
@@ -95,7 +126,9 @@ data class CustomerDebt(val customer: Customer, val credit: Long, val paid: Long
     val debt get() = credit - paid
 }
 
-private val defaultCategories = listOf("سیگار", "فندک", "تنباکو", "ذغال", "پیپ و لوازم", "نوشیدنی", "سایر")
+private const val INV_PAGE = 40
+
+private val defaultCategories =listOf("سیگار", "فندک", "تنباکو", "ذغال", "پیپ و لوازم", "نوشیدنی", "سایر")
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainVm(app: Application) : AndroidViewModel(app) {
@@ -177,6 +210,20 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         val line = CartLine(p, qty, unitPrice, box, if (p.kind == KIND_DRINK) recipeCosts.value[p.id] else null)
         _cart.value = CartOps.add(_cart.value, line)
         touch()
+    }
+
+    /**
+     * A free amount typed at the register: works on an empty invoice and next to goods. It is a line without stock
+     * (nothing to count), sold at exactly [amount], with no cost (the whole amount is profit).
+     */
+    fun addCustomAmount(amount: Long, title: String = "") {
+        if (amount <= 0) return
+        val p = ProductWithStock(
+            id = com.mozkhan.shop.data.CUSTOM_ID, name = title.trim().ifEmpty { com.mozkhan.shop.data.CUSTOM_NAME }, barcode = null,
+            category = "متفرقه", unit = com.mozkhan.shop.data.Measure.PIECE, buyPrice = 0, sellPrice = amount, minStock = 0.0,
+            hasPrints = false, favorite = false, stock = 0.0, trackStock = false,
+        )
+        addToCart(p, 1.0, amount)
     }
 
     fun setQty(key: String, qty: Double) {
@@ -344,6 +391,23 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         fb.success(); onDone()
     }
 
+    /** Opens pack(s) into loose pieces for sale (see Repo.makeLoose); [done] gets the loose product. */
+    fun makeLoose(sourceId: String, packs: Int, piecesPerPack: Int, price: Long, done: (com.mozkhan.shop.data.Product) -> Unit = {}) = launch {
+        val p = repo.makeLoose(sourceId, packs, piecesPerPack, price)
+        fb.success(); done(p)
+    }
+
+    /** Points purchases at a cheque, or back to cash when [chequeId] is null. Several purchases can share one cheque. */
+    fun linkPurchases(chequeId: String?, docIds: Collection<String>, done: (Int) -> Unit = {}) = launch {
+        val n = repo.linkPurchases(chequeId, docIds); done(n)
+    }
+
+    /** Every purchase ever recorded (used to pick purchases for a cheque), newest first. */
+    suspend fun allPurchaseRows(): List<PurchaseRow> {
+        val docMap = repo.allDocs().associateBy { it.id }
+        return buildPurchaseRows(repo.purchaseMoves(), docMap, allProducts.value.associateBy { it.id })
+    }
+
     fun voidPurchase(docId: String) = launch { repo.voidPurchase(docId) }
     fun voidExit(docId: String) = launch { repo.voidExit(docId) }
 
@@ -444,14 +508,6 @@ class MainVm(app: Application) : AndroidViewModel(app) {
      */
     private val dayStart = MutableStateFlow(Jalali.startOfDay(System.currentTimeMillis()))
 
-    init {
-        viewModelScope.launch {
-            while (true) {
-                kotlinx.coroutines.delay(30_000)
-                dayStart.value = Jalali.startOfDay(System.currentTimeMillis())
-            }
-        }
-    }
 
     val range: StateFlow<DateRange> = combine(period, offset, customFrom, customTo, dayStart) { p, o, f, t, _ ->
         if (p == Period.CUSTOM) {
@@ -495,15 +551,8 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     private val extras = combine(movesInRange, repo.docs, allProducts, params, paidInRange) { moves, docs, prods, pr, paid ->
         val byId = prods.associateBy { it.id }
         val docMap = docs.associateBy { it.id }
-        var estimated = false
-        val rows = moves.filter { it.reason == "PURCHASE" && docMap[it.refId]?.voided != true }.mapNotNull { m ->
-            val p = byId[m.productId] ?: return@mapNotNull null
-            if (pr.cat != null && p.category != pr.cat) return@mapNotNull null
-            val est = m.unitCost <= 0.0
-            if (est) estimated = true
-            val cost = Math.round(m.qty * (if (est) p.baseCost else m.unitCost))
-            PurchaseRow(m.refId ?: m.id, m.ts, p.name, m.qty, p.unit, cost, docMap[m.refId]?.note.orEmpty(), est)
-        }.sortedByDescending { it.ts }
+        val rows = buildPurchaseRows(moves, docMap, byId, pr.cat)
+        val estimated = rows.any { it.estimated }
         // only exits marked "count the value" lower the profit; others just move goods
         val exit = docs.filter { it.kind != "PURCHASE" && !it.voided && it.counted && it.ts in pr.r.from..pr.r.to }.sumOf { it.cost }
         Extras(rows.sumOf { it.cost }, estimated, rows, exit, paid)
@@ -517,6 +566,40 @@ class MainVm(app: Application) : AndroidViewModel(app) {
             cashIn = cash + x.cashIn,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ReportData())
+
+    // ------------------------------------------------------------------ invoices tab: asked from the database with a query, page by page
+    private val _invFilter = MutableStateFlow(InvoiceFilter())
+    val invFilter = _invFilter.asStateFlow()
+    private val invLimit = MutableStateFlow(INV_PAGE)
+
+    fun setInvoiceFilter(f: InvoiceFilter) {
+        if (f == _invFilter.value) return
+        invLimit.value = INV_PAGE
+        _invFilter.value = f
+    }
+
+    /** called when the list is scrolled near its end */
+    fun loadMoreInvoices() { invLimit.value += INV_PAGE }
+
+    val invoices: StateFlow<InvoiceList> = combine(_invFilter, invLimit, repo.salesVersion(), dayStart) { f, lim, _, day -> Triple(f, lim, day) }
+        .mapLatest { (f, lim, day) -> loadInvoices(f, lim, day) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InvoiceList())
+
+    private suspend fun loadInvoices(f: InvoiceFilter, limit: Int, day: Long): InvoiceList {
+        val dayMs = 86_400_000L
+        val (from, to) = when (f.range) {
+            0 -> day to day + dayMs - 1
+            1 -> (day - 6 * dayMs) to day + dayMs - 1
+            2 -> Ranges.of(Period.MONTH, 0).let { it.from to it.to }
+            else -> 0L to Long.MAX_VALUE
+        }
+        val q = f.query.trim()
+        val amount = q.takeIf { it.isNotEmpty() && Fmt.normalize(it).all { c -> c.isDigit() } }
+            ?.let { Fmt.parseMoney(it, currency.value) }?.takeIf { it > 0 } ?: -1L
+        val rows = repo.salesPage(from, to, f.pay, f.withVoided, q, amount, limit + 1)
+        val t = repo.salesPageTotals(from, to, f.pay, f.withVoided, q, amount)
+        return InvoiceList(rows.take(limit), t.count, t.revenue, t.cost, rows.size > limit, false)
+    }
 
     // ------------------------------------------------------------------ inventory report (shop goods)
     val inventory: StateFlow<InvData> = combine(products, movesInRange, rowsAll, params) { prods, moves, rows, pr ->
@@ -535,6 +618,8 @@ class MainVm(app: Application) : AndroidViewModel(app) {
             val v = Math.abs(m.qty) * (if (m.unitCost > 0) m.unitCost else pr.baseCost)
             val i = b.index(m.ts)
             when {
+                // opening a pack into loose pieces only moves goods between two products: no arrival, no departure
+                m.reason == com.mozkhan.shop.data.MOVE_LOOSE_OUT || m.reason == com.mozkhan.shop.data.MOVE_LOOSE_IN -> {}
                 // a voided invoice gives its goods back: it cancels the sale instead of counting as a new arrival
                 m.reason == "RETURN" -> { sold -= v; outs[i] -= v }
                 // the reversal of a voided purchase (ADJUST pointing at the purchase document) cancels that purchase

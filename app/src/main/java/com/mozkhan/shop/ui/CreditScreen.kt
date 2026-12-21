@@ -106,7 +106,7 @@ fun CustomerDialog(onDismiss: () -> Unit, onOk: (String, String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(false) }
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("مشتری جدید") },
         text = {
@@ -192,7 +192,7 @@ private fun CustomerDetail(vm: MainVm, c: CustomerDebt, cur: Currency, onBack: (
     if (payOpen) PaymentDialog(cur, c.debt, { payOpen = false }) { amount, note -> vm.addPayment(id, amount, note) }
     detail?.let { s -> SaleLinesDialog(vm, s, cur) { detail = null } }
     payAsk?.let { p ->
-        AlertDialog(
+        ImeAlertDialog(
             onDismissRequest = { payAsk = null },
             title = { Text("حذف دریافتی") },
             text = { Text("دریافتی " + Fmt.money(p.amount, cur) + " (" + Jalali.dateTime(p.ts) + ") حذف شود؟ مبلغ دوباره به بدهی مشتری اضافه می‌شود.") },
@@ -200,7 +200,7 @@ private fun CustomerDetail(vm: MainVm, c: CustomerDebt, cur: Currency, onBack: (
             dismissButton = { TextButton(onClick = { payAsk = null }) { Text("انصراف") } },
         )
     }
-    if (delete) AlertDialog(
+    if (delete) ImeAlertDialog(
         onDismissRequest = { delete = false },
         title = { Text("حذف مشتری") },
         text = { Text(if (c.debt != 0L) "این مشتری هنوز مانده‌حساب دارد. مطمئن هستید؟" else "«${c.customer.name}» حذف شود؟") },
@@ -214,7 +214,7 @@ private fun PaymentDialog(cur: Currency, debt: Long, onDismiss: () -> Unit, onOk
     var amount by remember { mutableStateOf(0L) }
     var note by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(false) }
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("ثبت دریافتی") },
         text = {
@@ -238,7 +238,7 @@ fun SaleLinesDialog(vm: MainVm, s: Sale, cur: Currency, onDismiss: () -> Unit) {
     var share by remember { mutableStateOf(false) }
     if (share) { ShareInvoiceDialog(vm, s) { share = false }; return }
     val items by remember(s.id) { vm.repo.observeItemsOf(s.id) }.collectAsState(initial = emptyList<com.mozkhan.shop.data.SaleItem>())
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(Jalali.dateTime(s.ts)) },
         text = {

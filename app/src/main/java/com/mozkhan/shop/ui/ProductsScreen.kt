@@ -222,7 +222,7 @@ fun ProductsScreen(vm: MainVm, onEdit: (String) -> Unit, onNew: () -> Unit, canM
         onRemove = { t -> vm.removeTag(selected, t) { n -> done(Fmt.digits("تگ «$t» از $n کالا برداشته شد")) }; tagDialog = false },
     )
 
-    if (catDialog) AlertDialog(
+    if (catDialog) ImeAlertDialog(
         onDismissRequest = { catDialog = false },
         title = { Text(Fmt.digits("انتقال ${selected.size} کالا به دستهٔ…")) },
         text = {
@@ -249,7 +249,7 @@ fun ProductsScreen(vm: MainVm, onEdit: (String) -> Unit, onNew: () -> Unit, canM
 private fun GroupTagDialog(chosen: List<ProductWithStock>, allTags: List<String>, onDismiss: () -> Unit, onAdd: (String) -> Unit, onRemove: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     val onThem = chosen.flatMap { it.tagList }.distinctBy { Tags.key(it) }
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(Fmt.digits("تگ برای ${chosen.size} کالا")) },
         text = {
@@ -295,7 +295,7 @@ private fun AutoTagDialog(products: List<ProductWithStock>, cats: List<String>, 
     val byId = products.associateBy { it.id }
     val plan = all.filter { checked[Tags.key(it.tag)] == true }.map { (names[Tags.key(it.tag)] ?: it.tag) to it.ids }
 
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("تگ‌گذاری خودکار") },
         text = {
@@ -354,7 +354,7 @@ private fun AutoTagDialog(products: List<ProductWithStock>, cats: List<String>, 
 
     renaming?.let { k ->
         var t by remember(k) { mutableStateOf(names[k] ?: all.firstOrNull { Tags.key(it.tag) == k }?.tag.orEmpty()) }
-        AlertDialog(
+        ImeAlertDialog(
             onDismissRequest = { renaming = null },
             title = { Text("اسم تگ") },
             text = { AppField(t, { t = it }, "مثلاً بنگ بنگ", Modifier.fillMaxWidth()) },
@@ -379,7 +379,7 @@ private fun PriceChangeDialog(
     var tag by remember { mutableStateOf<String?>(null) }
     var field by remember { mutableStateOf("sell") }
     val valid = if (byPercent) Fmt.parseDouble(pct) > 0 else amount > 0
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (selectedCount > 0) "تغییر قیمت ${Fmt.digits(selectedCount.toString())} کالای انتخابی" else "تغییر قیمت گروهی") },
         text = {

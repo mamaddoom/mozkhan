@@ -105,7 +105,7 @@ private fun ShareDocDialog(inv: InvoiceShare.Invoice?, heading: String, onDismis
         }
     }
 
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(heading) },
         text = {

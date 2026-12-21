@@ -23,6 +23,17 @@ const val KIND_DRINK = "DRINK"
 const val DEPT_SHOP = "SHOP"
 const val DEPT_CAFE = "CAFE"
 
+/** Product id of a free-amount line on an invoice (an amount typed at the register, with or without goods). Never stocked. */
+const val CUSTOM_ID = "custom-amount"
+const val CUSTOM_NAME = "مبلغ دلخواه"
+
+/** Stock document kind / move reasons of "pack -> loose pieces" conversions (see Repo.makeLoose). */
+const val DOC_LOOSE = "LOOSE"
+const val MOVE_LOOSE_OUT = "LOOSE_OUT"
+const val MOVE_LOOSE_IN = "LOOSE_IN"
+const val LOOSE_SUFFIX = " (دانه‌ای)"
+const val TAG_LOOSE = "دانه‌ای"
+
 fun isCafeProduct(kind: String, category: String) = kind == KIND_DRINK || category == CAT_COFFEE || category == CAT_COFFEE_BULK
 
 /**
@@ -213,6 +224,10 @@ data class ProductWithStock(
     val tags: String = "",
 ) {
     val tagList: List<String> get() = com.mozkhan.shop.util.Tags.parse(tags)
+    val isLoose get() = com.mozkhan.shop.util.Tags.has(tagList, TAG_LOOSE)
+    /** search: name, barcode (pack or carton), code and tags; [q] must already be normalised (Fmt.normalize + trim) */
+    fun matches(q: String): Boolean = q.isEmpty() || name.contains(q, true) || barcode?.contains(q) == true ||
+        boxBarcode?.contains(q) == true || code.contains(q, true) || tagList.any { it.contains(q, true) }
     /** weighed products are sold per KILOGRAM but counted in grams */
     val isWeight get() = unit == Measure.WEIGHT
     val isVolume get() = unit == Measure.VOLUME

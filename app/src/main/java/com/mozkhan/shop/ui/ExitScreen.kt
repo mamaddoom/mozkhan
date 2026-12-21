@@ -46,7 +46,7 @@ import com.mozkhan.shop.util.Fmt
 import com.mozkhan.shop.util.Jalali
 
 private val kinds = listOf("DAMAGE" to "ضایعات / خرابی", "PERSONAL" to "مصرف شخصی", "GIFT" to "هدیه / نمونه", "TRANSFER" to "انتقال به شعبهٔ دیگر", "OTHER" to "سایر")
-private fun kindFa(k: String) = kinds.firstOrNull { it.first == k }?.second ?: k
+private fun kindFa(k: String) = if (k == com.mozkhan.shop.data.DOC_LOOSE) "باز کردن بسته (دانه‌ای)" else kinds.firstOrNull { it.first == k }?.second ?: k
 
 /** خروج از انبار بدون فروش (بدون سود) — creates a signed document and lowers the stock. */
 @Composable
@@ -65,7 +65,7 @@ fun ExitScreen(vm: MainVm, onBack: () -> Unit) {
     var basis by remember { mutableStateOf("BUY") }
     var manual by remember { mutableStateOf(0L) }
     val q =Fmt.normalize(query).trim()
-    val results = if (q.isEmpty()) emptyList() else products.filter { it.trackStock && (it.name.contains(q, true) || it.barcode?.contains(q) == true || it.code.contains(q, true)) }.take(6)
+    val results = if (q.isEmpty()) emptyList() else products.filter { it.trackStock && it.matches(q) }.take(6)
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -85,7 +85,7 @@ fun ExitScreen(vm: MainVm, onBack: () -> Unit) {
                         items(kinds) { (k, v) -> FilterChip(kind == k, { kind = k }, label = { Text(v) }) }
                     }
                     AppField(note, { note = it }, "توضیحات سند (اختیاری)", Modifier.fillMaxWidth())
-                    AppField(query, { query = it }, "افزودن کالا (نام یا بارکد)", Modifier.fillMaxWidth(), leading = { Icon(Icons.Filled.Search, null) })
+                    AppField(query, { query = it }, "افزودن کالا (نام، بارکد یا تگ)", Modifier.fillMaxWidth(), leading = { Icon(Icons.Filled.Search, null) })
                     results.forEach { p ->
                         ProductRow(p, cur) {
                             if (lines.none { it.first.id == p.id }) lines.add(p to if (p.isMeasured) 100.0 else 1.0)
@@ -188,7 +188,7 @@ private fun DocRow(vm: MainVm, d: StockDoc, cur: Currency, expanded: Boolean, to
             }
         }
     }
-    if (ask) AlertDialog(
+    if (ask) ImeAlertDialog(
         onDismissRequest = { ask = false },
         title = { Text("ابطال این سند خروج؟") },
         text = { Text("کالاهای این سند به موجودی انبار برمی‌گردند و سند «باطل شد» علامت می‌خورد. روی گوشی‌های دیگر هم اعمال می‌شود.") },

@@ -54,6 +54,11 @@ class Updater(private val ctx: Context, private val scope: CoroutineScope) {
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
     fun check(silent: Boolean = false) {
+        // the side-by-side test app (applicationId ending in .test) never updates itself from the shop's releases
+        if (BuildConfig.APPLICATION_ID.endsWith(".test")) {
+            if (!silent) _state.value = _state.value.copy(message = "نسخهٔ آزمایشی به‌روزرسانی خودکار ندارد")
+            return
+        }
         if (_state.value.checking || _state.value.downloading) return
         _state.value = _state.value.copy(checking = true, message = if (silent) _state.value.message else null)
         scope.launch(Dispatchers.IO) {

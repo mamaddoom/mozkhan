@@ -166,7 +166,7 @@ fun CashCloseScreen(vm: MainVm, onBack: () -> Unit) {
     }
 
     del?.let { c ->
-        AlertDialog(
+        ImeAlertDialog(
             onDismissRequest = { del = null },
             title = { Text("حذف این شمارش؟") },
             text = { Text("بستن صندوق " + Jalali.date(c.day) + " از تاریخچه حذف می‌شود (روی همهٔ گوشی‌ها).") },

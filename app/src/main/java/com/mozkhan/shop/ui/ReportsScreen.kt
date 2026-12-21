@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +47,10 @@ fun ReportsScreen(vm: MainVm) {
     val r by vm.report.collectAsState()
 
     var addExpense by remember { mutableStateOf(false) }
-    var detail by remember { mutableStateOf<Sale?>(null) }
+    var section by remember { mutableStateOf(0) } // 0 = sales and profit, 1 = purchases
+    var purchaseQuery by remember { mutableStateOf("") }
+    var linkAsk by remember { mutableStateOf<PurchaseRow?>(null) }
+    val cheques by vm.cheques.collectAsState()
     var voidAsk by remember { mutableStateOf<PurchaseRow?>(null) }
     var expenseAsk by remember { mutableStateOf<com.mozkhan.shop.data.Expense?>(null) }
 
@@ -59,6 +63,13 @@ fun ReportsScreen(vm: MainVm) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("گزارش‌ها", style = MaterialTheme.typography.headlineSmall) }
         item { FilterBar(vm, showDept = true) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(section == 0, { section = 0 }, label = { Text("فروش و سود") })
+                FilterChip(section == 1, { section = 1 }, label = { Text("خریدها") })
+            }
+        }
+        if (section == 1) purchaseSection(r, cur, cheques, purchaseQuery, { purchaseQuery = it }, { voidAsk = it }, { linkAsk = it }) else {
         item {
             val shown = if (filtered) gross else net
             val col = if (shown >= 0) MaterialTheme.extra.profit else MaterialTheme.extra.loss
@@ -162,20 +173,6 @@ fun ReportsScreen(vm: MainVm) {
                 }
             }
         }
-        item { SectionTitle("خریدهای این بازه") { Text(Fmt.money(r.purchases, cur), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.extra.warn) } }
-        if (r.purchaseRows.isEmpty()) item { Text("خریدی ثبت نشده. از «خرید جدید» در صفحهٔ کالا یا انبار کافه استفاده کنید.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(r.purchaseRows.take(40), key = { "p" + it.docId + it.ts + it.productName }) { pr ->
-            AppCard {
-                Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(pr.productName + " × " + Fmt.qtyOf(pr.qty, pr.unit), style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        Text(Jalali.dateTime(pr.ts) + (if (pr.supplier.isNotBlank()) " • ${pr.supplier}" else "") + (if (pr.estimated) " • تخمینی" else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(Fmt.money(pr.cost, cur), color = MaterialTheme.extra.warn, style = MaterialTheme.typography.titleSmall)
-                    IconButton(onClick = { voidAsk = pr }) { Icon(Icons.Filled.DeleteOutline, "ابطال خرید", tint = MaterialTheme.colorScheme.error) }
-                }
-            }
-        }
         if (!filtered) {
             item {
                 SectionTitle("هزینه‌ها") {
@@ -196,25 +193,15 @@ fun ReportsScreen(vm: MainVm) {
                 }
             }
         }
-        item { SectionTitle("فاکتورهای این بازه") }
-        if (r.sales.isEmpty()) item { EmptyState(Icons.Filled.ReceiptLong, "فاکتوری وجود ندارد", "در این بازه فروشی ثبت نشده است.") }
-        items(r.sales.take(60), key = { "s" + it.id }) { s ->
-            AppCard(onClick = { detail = s }) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(Fmt.money(s.total, cur), style = MaterialTheme.typography.titleSmall)
-                        Text(Jalali.dateTime(s.ts) + " • " + payFa(s.payment), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (s.voided) Pill("ابطال‌شده", MaterialTheme.colorScheme.error) else Pill("+" + Fmt.moneyShort(s.total - s.cost, cur), MaterialTheme.extra.profit)
-                }
-            }
         }
     }
 
     if (addExpense) ExpenseDialog(cur, { addExpense = false }) { title, amount -> vm.addExpense(title, amount) }
-    detail?.let { s -> SaleDetailDialog(vm, s, cur) { detail = null } }
+    linkAsk?.let { pr ->
+        LinkChequeDialog(pr, cheques, cur, onDismiss = { linkAsk = null }) { id -> vm.linkPurchases(id, listOf(pr.docId)); linkAsk = null }
+    }
     voidAsk?.let { pr ->
-        AlertDialog(
+        ImeAlertDialog(
             onDismissRequest = { voidAsk = null },
             title = { Text("ابطال خرید") },
             text = { Text("خرید «${pr.productName}» (" + Fmt.qtyOf(pr.qty, pr.unit) + "، " + Fmt.money(pr.cost, cur) + ") ابطال شود؟ همین مقدار از موجودی کم می‌شود.") },
@@ -223,7 +210,7 @@ fun ReportsScreen(vm: MainVm) {
         )
     }
     expenseAsk?.let { e ->
-        AlertDialog(
+        ImeAlertDialog(
             onDismissRequest = { expenseAsk = null },
             title = { Text("حذف هزینه") },
             text = { Text("هزینهٔ «${e.title}» به مبلغ " + Fmt.money(e.amount, cur) + " حذف شود؟") },
@@ -250,7 +237,7 @@ private fun ExpenseDialog(cur: Currency, onDismiss: () -> Unit, onOk: (String, L
     var title by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf(0L) }
     var sent by remember { mutableStateOf(false) }
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("ثبت هزینه") },
         text = {
@@ -270,7 +257,7 @@ internal fun SaleDetailDialog(vm: MainVm, s: Sale, cur: Currency, onDismiss: () 
     if (share) { ShareInvoiceDialog(vm, s) { share = false }; return }
     val items by remember(s.id) { vm.repo.observeItemsOf(s.id) }.collectAsState(initial = emptyList<SaleItem>())
     var confirm by remember { mutableStateOf(false) }
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("فاکتور " + Jalali.dateTime(s.ts)) },
         text = {

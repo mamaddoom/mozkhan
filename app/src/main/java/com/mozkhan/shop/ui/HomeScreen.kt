@@ -52,9 +52,7 @@ fun HomeScreen(vm: MainVm, onGo: (String) -> Unit, onNew: () -> Unit) {
     val products by vm.products.collectAsState()
     val low = remember(products) { products.filter { it.low } }
     // "today" must roll over at midnight even when the shop leaves the app open on this screen
-    LaunchedEffect(Unit) {
-        while (true) { vm.refreshToday(); delay(60_000) }
-    }
+    EveryWhileVisible(60_000) { vm.refreshToday() }
 
     val profit = t.revenue - t.cost
     val net = profit - exp

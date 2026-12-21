@@ -89,7 +89,7 @@ object ReportCalc {
         rows.groupBy { it.productId }.map { (id, list) ->
             TopProduct(id, list.first().name.removeSuffix(" (باکس)"), list.sumOf { it.qty }, list.first().isWeight,
                 list.sumOf { revenueOf(it) }, list.sumOf { costOf(it) })
-        }.sortedByDescending { it.revenue }.take(limit)
+        }.sortedWith(compareByDescending<TopProduct> { if (it.isWeight) it.qty / 1000.0 else it.qty }.thenByDescending { it.revenue }).take(limit)
 
     fun byCategory(rows: List<ItemRow>): List<CatRow> =
         rows.groupBy { it.category.ifBlank { "سایر" } }.map { (c, l) ->

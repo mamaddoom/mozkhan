@@ -622,17 +622,18 @@ fun ProductEditScreen(
                                 Text("این یک خرید جدید است (در گزارش خریدها حساب شود)", style = MaterialTheme.typography.bodySmall)
                             }
                         } else {
-                            NumberField("تعدیل موجودی با شمارش انبار (مثبت یا منفی)", stockIn, { stockIn = it.removePrefix("+"); dirty = true }, Modifier.fillMaxWidth(), suffix = unitLabel)
-                            Text("برای ثبت خرید جدید از دکمهٔ «خرید جدید» بالای صفحه استفاده کنید تا قیمت خرید و گزارش هم درست شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            NumberField("تعدیل موجودی (مثبت زیاد، منفی کم می‌کند)", stockIn, { stockIn = it.removePrefix("+"); dirty = true }, Modifier.fillMaxWidth(), suffix = unitLabel, allowNegative = true)
+                            Text("برای کم کردن از موجودی دکمهٔ «±» کنار فیلد را بزنید (یا قبل از عدد - بنویسید). برای ثبت خرید جدید از دکمهٔ «خرید جدید» بالای صفحه استفاده کنید تا قیمت خرید و گزارش هم درست شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         NumberField("هشدار کمبود موجودی در", minStock, { minStock = it; dirty = true }, Modifier.fillMaxWidth(), suffix = unitLabel)
                     } else Text("موجودی این کالا ثبت و کم نمی‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else Text("قهوه دانه‌ای بدون موجودی اولیه است؛ فقط فروش تکی با قیمت ثابت. اگر دستور ساخت دارد، از بخش «کافه» تعریف کنید.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             Spacer(Modifier.height(8.dp))
         }
+        // the message sits right above the save button (not at the end of the scrolling form, where it was out of sight)
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) }
         Button(
             onClick = { save() }, enabled = !saving, modifier = Modifier.fillMaxWidth().padding(16.dp).navigationBarsPadding(),
             shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(14.dp),
@@ -647,7 +648,7 @@ fun ProductEditScreen(
         }
     }
     existing?.let { (eid, ename) ->
-        AlertDialog(
+        ImeAlertDialog(
             onDismissRequest = { existing = null },
             title = { Text("این کالا قبلاً ثبت شده") },
             text = { Text("بارکد اسکن‌شده برای «$ename» ثبت شده است. مشخصات کالا را با فرم افزایش موجودی و قیمت جدید باز کنم؟") },
@@ -657,7 +658,7 @@ fun ProductEditScreen(
     }
     if (newCat) {
         var text by remember { mutableStateOf("") }
-        AlertDialog(
+        ImeAlertDialog(
             onDismissRequest = { newCat = false },
             title = { Text("دستهٔ جدید") },
             text = { AppField(text, { text = it }, "نام دسته", Modifier.fillMaxWidth()) },
@@ -665,14 +666,14 @@ fun ProductEditScreen(
             dismissButton = { TextButton(onClick = { newCat = false }) { Text("انصراف") } },
         )
     }
-    if (askDelete) AlertDialog(
+    if (askDelete) ImeAlertDialog(
         onDismissRequest = { askDelete = false },
         title = { Text("حذف کالا") },
         text = { Text("«$name» حذف شود؟ سابقهٔ فروش‌های قبلی حفظ می‌شود.") },
         confirmButton = { TextButton(onClick = { id?.let { vm.deleteProduct(it) }; askDelete = false; onClose() }) { Text("حذف", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { askDelete = false }) { Text("انصراف") } },
     )
-    if (askLowPrice) AlertDialog(
+    if (askLowPrice) ImeAlertDialog(
         onDismissRequest = { askLowPrice = false },
         title = { Text("قیمت فروش کمتر از خرید") },
         text = {
@@ -685,7 +686,7 @@ fun ProductEditScreen(
         confirmButton = { TextButton(onClick = { askLowPrice = false; save(confirmedLowPrice = true) }) { Text("بله، ذخیره کن") } },
         dismissButton = { TextButton(onClick = { askLowPrice = false }) { Text("اصلاح قیمت") } },
     )
-    if (askLeave) AlertDialog(
+    if (askLeave) ImeAlertDialog(
         onDismissRequest = { askLeave = false },
         title = { Text("خروج بدون ذخیره؟") },
         text = { Text("تغییرات ذخیره نشده از بین می‌رود.") },

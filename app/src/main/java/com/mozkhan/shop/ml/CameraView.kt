@@ -96,7 +96,7 @@ fun CameraView(
             provider = p
             val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
             val analysis = ImageAnalysis.Builder()
-                .setTargetResolution(Size(720, 960))
+                .setTargetResolution(Size(1080, 1440)) // small barcodes need pixels: at 720p many phones read them only at one exact distance
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             analysis.setAnalyzer(executor) { proxy: ImageProxy ->
@@ -115,7 +115,7 @@ fun CameraView(
                             grabber.callback?.invoke(bmp)
                         } else frameCb(bmp)
                     }
-                    if (scanFlag && !disposed.get() && now - lastBarcodeTs >= 160) {
+                    if (scanFlag && !disposed.get() && now - lastBarcodeTs >= 250) {
                         lastBarcodeTs = now
                         val media = proxy.image
                         if (media != null) {
@@ -137,6 +137,19 @@ fun CameraView(
                 p.unbindAll()
                 val cam = p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                 cameraRef[0] = cam
+                // tap = focus there (phones with a weak auto-focus need this), and start focused on the centre where the code is held
+                fun focusAt(x: Float, y: Float) = runCatching {
+                    val pt = previewView.meteringPointFactory.createPoint(x, y)
+                    cam.cameraControl.startFocusAndMetering(
+                        androidx.camera.core.FocusMeteringAction.Builder(pt, androidx.camera.core.FocusMeteringAction.FLAG_AF or androidx.camera.core.FocusMeteringAction.FLAG_AE)
+                            .setAutoCancelDuration(3, java.util.concurrent.TimeUnit.SECONDS).build(),
+                    )
+                }
+                previewView.setOnTouchListener { v, ev ->
+                    if (ev.action == android.view.MotionEvent.ACTION_UP) { focusAt(ev.x, ev.y); v.performClick() }
+                    true
+                }
+                previewView.post { focusAt(previewView.width / 2f, previewView.height / 2f) }
                 val flash = cam.cameraInfo.hasFlashUnit()
                 torchCb(flash)
                 if (torchOn && flash) cam.cameraControl.enableTorch(true)

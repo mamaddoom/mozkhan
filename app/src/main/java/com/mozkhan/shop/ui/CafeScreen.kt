@@ -181,7 +181,7 @@ private fun IngredientDialog(vm: MainVm, item: ProductWithStock?, cur: Currency,
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val unitName = when (unit) { Measure.WEIGHT -> "کیلوگرم"; Measure.VOLUME -> "لیتر"; else -> "عدد" }
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (item == null) "ماده جدید کافه" else "ویرایش ماده") },
         text = {
@@ -277,13 +277,14 @@ private fun DrinkEditor(vm: MainVm, drink: ProductWithStock?, cur: Currency, ing
                     if (ingredients.isEmpty()) Text("ابتدا از تب «انبار کافه» مواد را تعریف کنید.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.warn)
                     lines.forEachIndexed { i, l ->
                         val ing = byId[l.ingredientId]
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Column(Modifier.weight(1.3f)) {
-                                Text(ing?.name ?: "؟ (حذف‌شده)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // name and cost on top, the amount field gets the full width below (the unit is a tiny corner note)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(ing?.name ?: "؟ (حذف‌شده)", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                                 ing?.let { Text("هزینه: " + Fmt.money(Math.round(it.baseCost * Fmt.parseDouble(l.qty)), cur, false), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                IconButton(onClick = { lines.removeAt(i) }) { Icon(Icons.Filled.DeleteOutline, "حذف ماده", tint = MaterialTheme.colorScheme.error) }
                             }
-                            NumberField("مقدار", l.qty, { v -> lines[i] = l.copy(qty = v) }, Modifier.weight(1f), suffix = ing?.let { Fmt.unitLabel(it.unit) })
-                            IconButton(onClick = { lines.removeAt(i) }) { Icon(Icons.Filled.DeleteOutline, "حذف ماده", tint = MaterialTheme.colorScheme.error) }
+                            NumberField("مقدار مصرف", l.qty, { v -> lines[i] = l.copy(qty = v) }, Modifier.fillMaxWidth(), suffix = ing?.let { Fmt.unitLabel(it.unit) })
                         }
                     }
                     Box {
@@ -347,7 +348,7 @@ private fun DrinkEditor(vm: MainVm, drink: ProductWithStock?, cur: Currency, ing
             modifier = Modifier.fillMaxWidth().padding(16.dp).navigationBarsPadding(), shape = RoundedCornerShape(16.dp),
         ) { Text("ذخیرهٔ نوشیدنی", style = MaterialTheme.typography.titleSmall) }
     }
-    if (askDelete) AlertDialog(
+    if (askDelete) ImeAlertDialog(
         onDismissRequest = { askDelete = false },
         title = { Text("حذف نوشیدنی") },
         text = { Text("«$name» از منو حذف شود؟ سابقهٔ فروش حفظ می‌شود.") },

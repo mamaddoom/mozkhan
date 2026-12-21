@@ -75,7 +75,7 @@ fun RestockDialog(
         else -> "عدد"
     }
 
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("خرید جدید / افزایش موجودی") },
         text = {

@@ -1,10 +1,12 @@
 package com.mozkhan.shop.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,6 +26,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +74,11 @@ fun ChequesScreen(vm: MainVm, onBack: () -> Unit) {
     var open by remember { mutableStateOf<String?>(null) }
     var edit by remember { mutableStateOf<Cheque?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var pickFor by remember { mutableStateOf<Cheque?>(null) }
+    // product names of every purchase (a purchase document only knows its supplier and amount)
+    var purchaseRows by remember { mutableStateOf<List<PurchaseRow>>(emptyList()) }
+    LaunchedEffect(docs) { purchaseRows = vm.allPurchaseRows() }
+    val rowsByDoc = remember(purchaseRows) { purchaseRows.groupBy { it.docId } }
 
     val pending = cheques.filter { it.status == "PENDING" }
     val shown = if (filter == "PENDING") pending else cheques.filter { it.status != "PENDING" }.sortedByDescending { it.dueDate }
@@ -103,16 +111,20 @@ fun ChequesScreen(vm: MainVm, onBack: () -> Unit) {
             EmptyState(Icons.Filled.Payments, "چکی نیست", "هنگام «خرید جدید» گزینهٔ «چکی» را بزنید، یا با + یک چک ثبت کنید.")
         }
         items(shown, key = { it.id }) { c ->
-            ChequeCard(vm, c, docs.filter { it.chequeId == c.id && !it.voided }, cur, open == c.id, onToggle = { open = if (open == c.id) null else c.id }, onEdit = { edit = c })
+            ChequeCard(vm, c, docs.filter { it.chequeId == c.id && !it.voided }, rowsByDoc, cur, open == c.id, onToggle = { open = if (open == c.id) null else c.id }, onEdit = { edit = c }, onAdd = { pickFor = c })
         }
     }
 
+    pickFor?.let { c -> PickPurchasesDialog(vm, c, purchaseRows, cur) { pickFor = null } }
     if (adding) ChequeEditDialog(null, cur, onDismiss = { adding = false }) { vm.saveCheque(it); adding = false }
     edit?.let { c -> ChequeEditDialog(c, cur, onDismiss = { edit = null }) { vm.saveCheque(it); edit = null } }
 }
 
 @Composable
-private fun ChequeCard(vm: MainVm, c: Cheque, purchases: List<StockDoc>, cur: Currency, expanded: Boolean, onToggle: () -> Unit, onEdit: () -> Unit) {
+private fun ChequeCard(
+    vm: MainVm, c: Cheque, purchases: List<StockDoc>, rowsByDoc: Map<String, List<PurchaseRow>>, cur: Currency, expanded: Boolean,
+    onToggle: () -> Unit, onEdit: () -> Unit, onAdd: () -> Unit,
+) {
     val d = chequeDaysLeft(c)
     val dueColor: Color = when {
         c.status != "PENDING" -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -143,11 +155,17 @@ private fun ChequeCard(vm: MainVm, c: Cheque, purchases: List<StockDoc>, cur: Cu
                     style = MaterialTheme.typography.labelLarge,
                 )
                 purchases.sortedBy { it.ts }.forEach { p ->
-                    Text(
-                        "• " + Jalali.date(p.ts) + " — " + Fmt.money(p.cost, cur) + if (p.note.isNotBlank()) " — " + p.note else "",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    val names = rowsByDoc[p.id]?.joinToString("، ") { it.productName + " × " + Fmt.qtyOf(it.qty, it.unit) }.orEmpty()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "• " + Jalali.date(p.ts) + (if (names.isNotBlank()) " — $names" else "") + " — " + Fmt.money(p.cost, cur) + if (p.note.isNotBlank()) " — " + p.note else "",
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                        )
+                        // a purchase can be taken off this cheque (back to cash) without deleting anything
+                        TextButton(onClick = { vm.linkPurchases(null, listOf(p.id)) }) { Text("جدا کردن", style = MaterialTheme.typography.labelSmall) }
+                    }
                 }
+                OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("افزودن خرید به این چک") }
                 if (purchases.isNotEmpty()) {
                     val sum = purchases.sumOf { it.cost }
                     if (sum != c.amount) Text(
@@ -167,12 +185,87 @@ private fun ChequeCard(vm: MainVm, c: Cheque, purchases: List<StockDoc>, cur: Cu
             }
         }
     }
-    if (askDelete) AlertDialog(
+    if (askDelete) ImeAlertDialog(
         onDismissRequest = { askDelete = false },
         title = { Text("حذف این چک؟") },
         text = { Text("خریدهایی که با این چک ثبت شده‌اند باقی می‌مانند.") },
         confirmButton = { TextButton(onClick = { vm.deleteCheque(c.id); askDelete = false }) { Text("حذف", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { askDelete = false }) { Text("انصراف") } },
+    )
+}
+
+/** Chooses the cheque that paid one purchase (or "cash"). */
+@Composable
+internal fun LinkChequeDialog(pr: PurchaseRow, cheques: List<Cheque>, cur: Currency, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
+    // open cheques first, then the newest others
+    val sorted = cheques.sortedWith(compareBy<Cheque> { it.status != "PENDING" }.thenByDescending { it.ts })
+    ImeAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("پرداخت این خرید") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(pr.productName + " • " + Fmt.money(pr.cost, cur), style = MaterialTheme.typography.titleSmall)
+                Text("یک چک می‌تواند چند خرید را پرداخت کند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = { onPick(null) }, modifier = Modifier.fillMaxWidth(), enabled = pr.chequeId != null) { Text("نقدی (بدون چک)") }
+                if (sorted.isEmpty()) Text("چکی ثبت نشده؛ از صفحهٔ «چک‌ها» یک چک بسازید.", style = MaterialTheme.typography.bodySmall)
+                sorted.forEach { c ->
+                    OutlinedButton(onClick = { onPick(c.id) }, modifier = Modifier.fillMaxWidth(), enabled = c.id != pr.chequeId) {
+                        Text(chequeLabel(c, cur) + " • " + chequeStatusFa(c.status), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } },
+    )
+}
+
+/** Adds existing purchases to a cheque (many at once). Purchases already on another cheque are marked and can be moved. */
+@Composable
+private fun PickPurchasesDialog(vm: MainVm, c: Cheque, rows: List<PurchaseRow>, cur: Currency, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val picked = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val q = Fmt.normalize(query).trim()
+    val shown = rows.filter { it.chequeId != c.id && (q.isEmpty() || it.productName.contains(q, true) || it.supplier.contains(q, true)) }.take(80)
+    val sum = rows.filter { it.docId in picked }.sumOf { it.cost }
+    val linked = rows.filter { it.chequeId == c.id }.sumOf { it.cost }
+    ImeAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("افزودن خرید به چک " + Fmt.digits(c.number)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "مبلغ چک " + Fmt.money(c.amount, cur) + " • خریدهای وصل‌شده " + Fmt.money(linked, cur),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                AppField(query, { query = it }, "جستجو (کالا یا فروشنده)", Modifier.fillMaxWidth())
+                if (shown.isEmpty()) Text("خریدی برای افزودن نیست.", style = MaterialTheme.typography.bodySmall)
+                shown.forEach { r ->
+                    val on = r.docId in picked
+                    Row(
+                        Modifier.fillMaxWidth().clickable { if (on) picked.remove(r.docId) else picked.add(r.docId) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.Checkbox(on, { if (on) picked.remove(r.docId) else picked.add(r.docId) })
+                        Column(Modifier.weight(1f)) {
+                            Text(r.productName + " × " + Fmt.qtyOf(r.qty, r.unit), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                            Text(
+                                Jalali.date(r.ts) + (if (r.supplier.isNotBlank()) " • ${r.supplier}" else "") + (if (r.chequeId != null) " • روی چک دیگر" else " • نقدی"),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(Fmt.money(r.cost, cur, false), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (picked.isNotEmpty()) Text("جمع انتخاب‌شده: " + Fmt.money(sum, cur), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = picked.isNotEmpty(), onClick = { vm.linkPurchases(c.id, picked.toList()); onDismiss() }) {
+                Text("افزودن (" + Fmt.digits(picked.size.toString()) + ")")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } },
     )
 }
 
@@ -184,7 +277,7 @@ private fun ChequeEditDialog(c: Cheque?, cur: Currency, onDismiss: () -> Unit, o
     var note by remember { mutableStateOf(c?.note.orEmpty()) }
     var amount by remember { mutableStateOf(c?.amount ?: 0L) }
     var due by remember { mutableStateOf(c?.dueDate ?: Jalali.startOfDay(System.currentTimeMillis() + 30 * DAY)) }
-    AlertDialog(
+    ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (c == null) "چک جدید" else "ویرایش چک") },
         text = {

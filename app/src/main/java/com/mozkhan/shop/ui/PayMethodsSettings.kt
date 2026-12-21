@@ -78,7 +78,7 @@ fun PayMethodsSettings(prefs: Prefs) {
     edit?.let { m ->
         var n by remember(m.id) { mutableStateOf(m.name) }
         val err = PayMethods.nameError(n, list, exceptId = m.id)
-        AlertDialog(
+        ImeAlertDialog(
             onDismissRequest = { edit = null },
             title = { Text("ویرایش روش پرداخت") },
             text = {
@@ -98,7 +98,7 @@ fun PayMethodsSettings(prefs: Prefs) {
         )
     }
     del?.let { m ->
-        AlertDialog(
+        ImeAlertDialog(
             onDismissRequest = { del = null },
             title = { Text("حذف «${m.name}»؟") },
             text = { Text("از فهرست تسویه حذف می‌شود؛ فروش‌های قبلی با همین نام در گزارش می‌مانند.") },
