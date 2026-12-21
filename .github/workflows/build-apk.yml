@@ -61,6 +61,7 @@ jobs:
           echo "apk=MozKhan-$VN-$VC.apk" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true   # the Release below holds the APK; a full artifact quota must not block it
         with:
           name: MozKhan-release-apk
           path: ${{ steps.ver.outputs.apk }}
