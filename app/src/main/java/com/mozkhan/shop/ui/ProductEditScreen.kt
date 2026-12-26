@@ -647,7 +647,7 @@ fun ProductEditScreen(
 
     if (restockOpen) live?.let { l ->
         RestockDialog(
-            l, cur, askSell = true, cheques = vm.cheques.collectAsState().value, methods = vm.prefs.payMethods.collectAsState().value, onDismiss = { restockOpen = false }, minMargin = vm.prefs.minMargin.collectAsState().value,
+            l, cur, askSell = true, cheques = vm.cheques.collectAsState().value, methods = vm.prefs.payMethods.collectAsState().value, onDismiss = { restockOpen = false }, vm = vm, minMargin = vm.prefs.minMargin.collectAsState().value,
         ) { qty, unitCost, newBuy, newSell, boxBuyN, boxSellN, supplier, pay ->
             vm.restock(l.id, qty, unitCost, newBuy, newSell, boxBuyN, boxSellN, supplier, pay?.existingId, pay?.newCheque, pay?.payment.orEmpty()) { reload++ }
         }

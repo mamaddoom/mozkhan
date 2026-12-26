@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.LocalShipping
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mozkhan.shop.data.FROM_TILL
+import com.mozkhan.shop.data.REC_SUPPLIER
 import com.mozkhan.shop.data.REC_SUPPLIER_DEBT
 import com.mozkhan.shop.data.REC_SUPPLIER_PAY
 import com.mozkhan.shop.data.Rec
@@ -46,7 +48,10 @@ fun SuppliersScreen(vm: MainVm, onBack: () -> Unit) {
     val docs by vm.purchaseDocs.collectAsState()
     val records by vm.supplierRecords.collectAsState()
     var open by remember { mutableStateOf<String?>(null) }
+    var adding by remember { mutableStateOf(false) }
     val accounts = remember(docs, records) { supplierAccounts(docs, records) }
+
+    if (adding) NewSupplierDialog(accounts.map { it.name }, { adding = false }) { name, phone -> vm.addRecord(REC_SUPPLIER, phone, name, 0) }
 
     val selected = accounts.firstOrNull { it.name == open }
     if (selected != null) {
@@ -57,8 +62,9 @@ fun SuppliersScreen(vm: MainVm, onBack: () -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("تأمین‌کنندگان", onBack, subtitle = "جمع بدهی ما: " + Fmt.money(accounts.sumOf { maxOf(0L, it.debt) }, cur)) }
+        item { Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("+ ثبت تأمین‌کننده") } }
         if (accounts.isEmpty()) item {
-            EmptyState(Icons.Filled.LocalShipping, "هنوز تأمین‌کننده‌ای نیست", "هنگام ثبت خرید، نام فروشنده را بنویسید تا حساب او اینجا ساخته شود.")
+            EmptyState(Icons.Filled.LocalShipping, "هنوز تأمین‌کننده‌ای نیست", "تأمین‌کننده را ثبت کنید، یا هنگام خرید نام فروشنده را بنویسید.")
         }
         items(accounts, key = { it.name }) { a ->
             AppCard(onClick = { open = a.name }) {
@@ -78,20 +84,61 @@ fun SuppliersScreen(vm: MainVm, onBack: () -> Unit) {
 }
 
 @Composable
+private fun NewSupplierDialog(existing: List<String>, onDismiss: () -> Unit, onOk: (String, String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var sent by remember { mutableStateOf(false) }
+    val taken = name.trim() in existing
+    ImeAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تأمین‌کنندهٔ جدید") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppField(name, { name = it }, "نام", Modifier.fillMaxWidth())
+                AppField(phone, { phone = it }, "تلفن (اختیاری)", Modifier.fillMaxWidth(), keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone)
+                if (taken) Text("این نام قبلاً ثبت شده است.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank() && !taken && !sent, onClick = { if (!sent) { sent = true; onOk(name, Fmt.normalize(phone)); onDismiss() } }) { Text("ثبت") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } },
+    )
+}
+
+/** The seller field of a purchase, with the known suppliers one tap away. */
+@Composable
+fun SupplierField(vm: MainVm, value: String, onChange: (String) -> Unit) {
+    val docs by vm.purchaseDocs.collectAsState()
+    val records by vm.supplierRecords.collectAsState()
+    val names = remember(docs, records) { supplierAccounts(docs, records).map { it.name } }
+    Column {
+        AppField(value, onChange, "تأمین‌کننده / فروشنده (اختیاری)", Modifier.fillMaxWidth())
+        val typed = value.trim()
+        val shown = if (typed in names) names else names.filter { it.contains(typed) }
+        if (shown.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(shown, key = { it }) { n -> androidx.compose.material3.FilterChip(typed == n, { onChange(n) }, label = { Text(n) }) }
+        }
+    }
+}
+
+@Composable
 private fun SupplierDetail(
     vm: MainVm, a: SupplierAccount, docs: List<com.mozkhan.shop.data.StockDoc>, records: List<Rec>, cur: Currency, onBack: () -> Unit,
 ) {
     var paying by remember { mutableStateOf(false) }
     var owing by remember { mutableStateOf(false) }
     var drop by remember { mutableStateOf<Rec?>(null) }
-    val rows = (docs.map { it.ts to (null to it) } + records.map { it.ts to (it to null) }).sortedByDescending { it.first }
+    val card = records.firstOrNull { it.type == REC_SUPPLIER }
+    val rows = (docs.map { it.ts to (null to it) } + records.filter { it.type != REC_SUPPLIER }.map { it.ts to (it to null) }).sortedByDescending { it.first }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader(a.name, onBack, subtitle = (if (a.debt >= 0) "بدهی ما: " else "طلب ما: ") + Fmt.money(kotlin.math.abs(a.debt), cur)) }
+        item { ScreenHeader(a.name, onBack, subtitle = (if (a.debt >= 0) "بدهی ما: " else "طلب ما: ") + Fmt.money(kotlin.math.abs(a.debt), cur) + (card?.title?.takeIf { it.isNotBlank() }?.let { " • " + Fmt.digits(it) } ?: "")) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { paying = true }, modifier = Modifier.fillMaxWidth()) { Text("ثبت پرداخت به تأمین‌کننده") }
                 OutlinedButton(onClick = { owing = true }, modifier = Modifier.fillMaxWidth()) { Text("ثبت بدهی قبلی") }
+                if (card != null && rows.isEmpty()) TextButton(onClick = { drop = card }) { Text("حذف تأمین‌کننده", color = MaterialTheme.colorScheme.error) }
             }
         }
         items(rows, key = { (_, p) -> p.first?.id ?: p.second!!.id }) { (ts, p) ->

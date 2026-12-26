@@ -51,6 +51,8 @@ private fun recordName(type: String) = when (type) {
     REC_SUPPLIER_DEBT -> "بدهی تأمین‌کننده"
     REC_OWNER -> "برداشت/واریز"
     REC_RECURRING -> "هزینهٔ تکراری"
+    REC_EVENT -> "رویداد تقویم"
+    REC_SUPPLIER -> "تأمین‌کننده"
     else -> "ردیف"
 }
 
@@ -146,7 +148,7 @@ data class SupplierAccount(val name: String, val bought: Long, val onCredit: Lon
 /** Every supplier named on a purchase or payment. Only the "on credit" part of a purchase is owed. */
 fun supplierAccounts(docs: List<StockDoc>, records: List<Rec>): List<SupplierAccount> {
     val buys = docs.filter { it.kind == "PURCHASE" && !it.voided && it.note.isNotBlank() }.groupBy { it.note.trim() }
-    val money = records.filter { !it.deleted && it.party.isNotBlank() && (it.type == REC_SUPPLIER_PAY || it.type == REC_SUPPLIER_DEBT) }.groupBy { it.party.trim() }
+    val money = records.filter { !it.deleted && it.party.isNotBlank() && (it.type == REC_SUPPLIER_PAY || it.type == REC_SUPPLIER_DEBT || it.type == REC_SUPPLIER) }.groupBy { it.party.trim() }
     return (buys.keys + money.keys).map { name ->
         val d = buys[name].orEmpty()
         val r = money[name].orEmpty()

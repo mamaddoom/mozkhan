@@ -202,6 +202,20 @@ fun SettingsScreen(vm: MainVm, activity: Activity, onBack: () -> Unit) {
                     FilterChip(chDays == v, { prefs.setChequeDays(v) }, label = { Text(label) })
                 }
             }
+            val remCal by prefs.remindCalendar.collectAsState()
+            SwitchRow("یادآوری تقویم (رویدادها و هزینه‌های ماهانه)", remCal, prefs::setRemindCalendar)
+            if (remCal) {
+                val calDays by prefs.calendarDays.collectAsState()
+                val calHour by prefs.calendarHour.collectAsState()
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf(0 to "همان روز", 1 to "۱ روز قبل", 3 to "۳ روز قبل", 7 to "۷ روز قبل")) { (v, label) ->
+                        FilterChip(calDays == v, { prefs.setCalendarDays(v) }, label = { Text(label) })
+                    }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf(8, 9, 12, 16, 20)) { h -> FilterChip(calHour == h, { prefs.setCalendarHour(h) }, label = { Text(com.mozkhan.shop.util.Fmt.digits("از ساعت $h")) }) }
+                }
+            }
             Text("هشدار سود کم (قیمت فروش نزدیک به خرید)", style = MaterialTheme.typography.labelLarge)
             val minMargin by prefs.minMargin.collectAsState()
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

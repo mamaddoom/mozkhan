@@ -165,7 +165,7 @@ fun CafeScreen(vm: MainVm, onBack: () -> Unit) {
     ingredientDialog?.let { (item, _) -> IngredientDialog(vm, item, cur) { ingredientDialog = null } }
     bulk?.let { p -> BulkSaleDialog(vm, p, cur) { bulk = null } }
     restock?.let { p ->
-        RestockDialog(p, cur, askSell = false, cheques = vm.cheques.collectAsState().value, methods = vm.prefs.payMethods.collectAsState().value, minMargin = vm.prefs.minMargin.collectAsState().value, onDismiss = { restock = null }) { qty, unitCost, newBuy, _, _, _, supplier, pay ->
+        RestockDialog(p, cur, askSell = false, cheques = vm.cheques.collectAsState().value, methods = vm.prefs.payMethods.collectAsState().value, minMargin = vm.prefs.minMargin.collectAsState().value, onDismiss = { restock = null }, vm = vm) { qty, unitCost, newBuy, _, _, _, supplier, pay ->
             vm.restock(p.id, qty, unitCost, newBuy, null, null, null, supplier, pay?.existingId, pay?.newCheque, pay?.payment.orEmpty())
         }
     }

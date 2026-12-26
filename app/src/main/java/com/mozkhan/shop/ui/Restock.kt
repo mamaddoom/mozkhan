@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,6 +28,7 @@ import com.mozkhan.shop.data.Measure
 import com.mozkhan.shop.data.ProductWithStock
 import com.mozkhan.shop.util.Currency
 import com.mozkhan.shop.util.Fmt
+import com.mozkhan.shop.util.Shopping
 
 /**
  * New purchase of an existing product: how much came in, what it cost this time, and (optionally) new sell prices.
@@ -41,30 +41,27 @@ fun RestockDialog(
     cheques: List<Cheque> = emptyList(),
     methods: List<com.mozkhan.shop.util.PayMethod> = com.mozkhan.shop.util.PayMethods.defaults,
     minMargin: Int = 5,
+    vm: MainVm? = null,
     onDismiss: () -> Unit,
     onSubmit: (qtyBase: Double, unitCost: Double, newBuy: Long, newSell: Long?, newBoxBuy: Long?, newBoxSell: Long?, supplier: String, pay: ChequeChoice?) -> Unit,
 ) {
     val pay = rememberPurchasePay()
-    var byBox by remember { mutableStateOf(false) }
+    var alt by remember { mutableStateOf(vm != null && p.id in vm.prefs.altUnits.value) }
     var qtyText by remember { mutableStateOf("") }
-    var price by remember { mutableStateOf(p.buyPrice) }
+    val boxPrice = if (p.boxBuyPrice > 0) p.boxBuyPrice else p.buyPrice * p.boxSize.coerceAtLeast(1)
+    var price by remember { mutableStateOf(if (Shopping.boxMode(p, alt)) boxPrice else p.buyPrice) }
     var sell by remember { mutableStateOf(p.sellPrice) }
     var boxSell by remember { mutableStateOf(p.boxSellPrice) }
     var supplier by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(false) } // a double tap must not record the purchase twice
 
     val size = p.boxSize.coerceAtLeast(1)
-    val boxed = byBox && p.hasBox
+    val boxed = Shopping.boxMode(p, alt)
     val qtyN = Fmt.parseDouble(qtyText)
-    val qtyBase = if (boxed) qtyN * size else if (p.isMeasured) qtyN * 1000 else qtyN
+    val qtyBase = qtyN * Shopping.unitFactor(p, alt)
     val unitCost = if (boxed) price.toDouble() / size else if (p.isMeasured) price / 1000.0 else price.toDouble()
     val total = Math.round(qtyBase * unitCost)
-    val unitName = when {
-        boxed -> "باکس"
-        p.isWeight -> "کیلوگرم"
-        p.isVolume -> "لیتر"
-        else -> "عدد"
-    }
+    val unitName = Shopping.unitName(p, alt)
 
     ImeAlertDialog(
         onDismissRequest = onDismiss,
@@ -78,9 +75,9 @@ fun RestockDialog(
                         "\nخرید فعلی: " + Fmt.money(p.buyPrice, cur) + " • فروش فعلی: " + Fmt.money(p.sellPrice, cur),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (p.hasBox && p.unit == Measure.PIECE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!byBox, { byBox = false; price = p.buyPrice }, label = { Text("خرید پاکت / عدد") })
-                    FilterChip(byBox, { byBox = true; price = if (p.boxBuyPrice > 0) p.boxBuyPrice else p.buyPrice * size }, label = { Text("خرید باکس (${Fmt.digits(size.toString())} عدد)") })
+                UnitChips(p, alt) { a ->
+                    alt = a; vm?.prefs?.setAltUnit(p.id, a)
+                    if (Shopping.canBox(p)) price = if (a) p.buyPrice else boxPrice
                 }
                 NumberField("مقدار خریداری‌شده", qtyText, { qtyText = it }, Modifier.fillMaxWidth(), suffix = unitName)
                 MoneyField(
@@ -91,7 +88,8 @@ fun RestockDialog(
                     MoneyField("قیمت فروش" + (if (p.isMeasured) " (هر " + (if (p.isWeight) "کیلو" else "لیتر") + ")" else " (هر عدد)"), sell, cur, { sell = it }, Modifier.fillMaxWidth())
                     if (p.hasBox && p.unit == Measure.PIECE) MoneyField("قیمت فروش باکس", boxSell, cur, { boxSell = it }, Modifier.fillMaxWidth())
                 }
-                AppField(supplier, { supplier = it }, "تأمین‌کننده / فروشنده (اختیاری)", Modifier.fillMaxWidth())
+                if (vm != null) SupplierField(vm, supplier) { supplier = it }
+                else AppField(supplier, { supplier = it }, "تأمین‌کننده / فروشنده (اختیاری)", Modifier.fillMaxWidth())
                 PurchasePaySection(pay, total, methods, cheques, cur)
                 if (askSell && price > 0) {
                     val newBuy = if (boxed) price.toDouble() / size else price.toDouble()

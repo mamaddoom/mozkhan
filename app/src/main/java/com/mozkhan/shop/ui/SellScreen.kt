@@ -243,17 +243,15 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
                         )
                     }
                     item(key = "search") {
-                        AppField(query, { query = it; vm.touch() }, "جستجوی کالا (نام، بارکد یا تگ)", Modifier.fillMaxWidth(),
-                            leading = { Icon(Icons.Filled.Search, null) },
-                            trailing = { Row {
-                                if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "پاک کردن") } else IconButton({ showVoice = true; vm.touch() }) { Icon(Icons.Filled.Mic, "دستیار صوتی", tint = MaterialTheme.colorScheme.primary) }
+                        CompactSearch(query, { query = it; vm.touch() }, "جستجوی کالا (نام، بارکد یا تگ)") {
+                                if (query.isEmpty()) IconButton({ showVoice = true; vm.touch() }) { Icon(Icons.Filled.Mic, "دستیار صوتی", tint = MaterialTheme.colorScheme.primary) }
                                 IconButton({
                                     keyboard?.hide(); focus.clearFocus(); runCatching { rootFocus.requestFocus() }
                                     query = ""; cameraOn = true; idleOff = false; vm.touch()
                                     if (!hasCam) permLauncher.launch(Manifest.permission.CAMERA)
                                     scope.launch { sellList.animateScrollToItem(0) }
                                 }) { Icon(Icons.Filled.PhotoCamera, "اسکن با دوربین", tint = MaterialTheme.colorScheme.primary) }
-                            } })
+                        }
                     }
                     val q = Fmt.normalize(query).trim()
                     if (q.isNotEmpty()) {

@@ -752,12 +752,16 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ suppliers, monthly expenses, owner's money, audit log
     val purchaseDocs = repo.db.stock().observePurchaseDocs().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private fun records(vararg types: String) = repo.db.records().observe(types.toList()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val supplierRecords = records(com.mozkhan.shop.data.REC_SUPPLIER_PAY, com.mozkhan.shop.data.REC_SUPPLIER_DEBT)
-    val moneyRecords = records(com.mozkhan.shop.data.REC_RECURRING, com.mozkhan.shop.data.REC_OWNER)
+    val supplierRecords = records(com.mozkhan.shop.data.REC_SUPPLIER_PAY, com.mozkhan.shop.data.REC_SUPPLIER_DEBT, com.mozkhan.shop.data.REC_SUPPLIER)
+    val moneyRecords = records(com.mozkhan.shop.data.REC_RECURRING, com.mozkhan.shop.data.REC_OWNER, com.mozkhan.shop.data.REC_EVENT)
     val events = repo.db.records().observeLog(300).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun addRecord(type: String, title: String, party: String, amount: Long, extra: String = "") = launch {
         repo.saveRecord(com.mozkhan.shop.data.Rec(java.util.UUID.randomUUID().toString(), type, title.trim(), party.trim(), amount, extra = extra))
+        fb.success()
+    }
+    fun addEvent(title: String, amount: Long, day: Long) = launch {
+        repo.saveRecord(com.mozkhan.shop.data.Rec(java.util.UUID.randomUUID().toString(), com.mozkhan.shop.data.REC_EVENT, title.trim(), amount = amount, ts = day))
         fb.success()
     }
     fun addRecurring(title: String, amount: Long, day: Int) = launch {

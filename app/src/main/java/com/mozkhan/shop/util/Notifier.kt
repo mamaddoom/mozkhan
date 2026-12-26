@@ -24,6 +24,7 @@ object Notifier {
     const val ID_CHEQUES = 101
     const val ID_LOW = 102
     const val ID_BACKUP = 103
+    const val ID_CALENDAR = 104
 
     fun allowed(ctx: Context): Boolean =
         (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&

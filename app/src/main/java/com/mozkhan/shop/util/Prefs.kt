@@ -126,6 +126,27 @@ class Prefs(ctx: Context) {
     val chequeDays: StateFlow<Int> = _chequeDays.asStateFlow()
     fun setChequeDays(v: Int) { sp.edit().putInt("cheque_days", v).apply(); _chequeDays.value = v }
 
+    /** goods bought in their other unit: pieces instead of boxes, grams instead of kilos */
+    private val _altUnits = MutableStateFlow(sp.getStringSet("alt_units", emptySet()).orEmpty().toSet())
+    val altUnits: StateFlow<Set<String>> = _altUnits.asStateFlow()
+    fun setAltUnit(id: String, alt: Boolean) {
+        val next = if (alt) _altUnits.value + id else _altUnits.value - id
+        sp.edit().putStringSet("alt_units", next).apply(); _altUnits.value = next
+    }
+
+    private val _remindCalendar = MutableStateFlow(sp.getBoolean("remind_calendar", true))
+    val remindCalendar: StateFlow<Boolean> = _remindCalendar.asStateFlow()
+    fun setRemindCalendar(v: Boolean) { sp.edit().putBoolean("remind_calendar", v).apply(); _remindCalendar.value = v }
+
+    /** remind of calendar events and monthly expenses this many days ahead */
+    private val _calendarDays = MutableStateFlow(sp.getInt("calendar_days", 1))
+    val calendarDays: StateFlow<Int> = _calendarDays.asStateFlow()
+    fun setCalendarDays(v: Int) { sp.edit().putInt("calendar_days", v).apply(); _calendarDays.value = v }
+
+    private val _calendarHour = MutableStateFlow(sp.getInt("calendar_hour", 9))
+    val calendarHour: StateFlow<Int> = _calendarHour.asStateFlow()
+    fun setCalendarHour(v: Int) { sp.edit().putInt("calendar_hour", v).apply(); _calendarHour.value = v }
+
     private val _lowAlert = MutableStateFlow(sp.getBoolean("low_alert", true))
     val lowAlert: StateFlow<Boolean> = _lowAlert.asStateFlow()
     fun setLowAlert(v: Boolean) { sp.edit().putBoolean("low_alert", v).apply(); _lowAlert.value = v }

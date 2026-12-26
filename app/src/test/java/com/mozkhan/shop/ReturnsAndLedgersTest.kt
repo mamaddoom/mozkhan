@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.mozkhan.shop.data.*
 import com.mozkhan.shop.sync.CloudSync
 import com.mozkhan.shop.util.Busy
+import com.mozkhan.shop.util.Daily
+import com.mozkhan.shop.util.Shopping
 import com.mozkhan.shop.util.HeldCart
 import com.mozkhan.shop.util.HeldCarts
 import com.mozkhan.shop.util.Jalali
@@ -154,5 +156,39 @@ class ReturnsAndLedgersTest {
         assertNotNull(marginWarning(100, 104, 5))
         assertNull(marginWarning(100, 105, 5))
         assertNull(marginWarning(0, 10, 5))
+    }
+
+    @Test fun purchaseUnitsDefaultToBoxAndKiloAndShowInTheSharedText() = runBlocking {
+        repo.saveProduct(Product("c", "سیگار", buyPrice = 100, sellPrice = 150, code = "7", boxSize = 10, boxSellPrice = 1_400), 0.0)
+        repo.saveProduct(Product("w", "آجیل", unit = Measure.WEIGHT, sellPrice = 200_000, code = "8"), 0.0)
+        val box = repo.byId("c")!!
+        val nuts = repo.byId("w")!!
+        assertEquals("۲ باکس (۲۰ عدد)", Shopping.qtyText(box, 20.0, alt = false))
+        assertEquals("۲۰ عدد", Shopping.qtyText(box, 20.0, alt = true))
+        assertEquals(1.0, Shopping.unitStep(box, true), 0.0)
+        assertEquals("۱.۵ کیلو", Shopping.qtyText(nuts, 1500.0, alt = false))
+        assertEquals("۱۵۰۰ گرم", Shopping.qtyText(nuts, 1500.0, alt = true))
+        assertEquals(100.0, Shopping.unitStep(nuts, true), 0.0)
+    }
+
+    @Test fun remindersCoverEventsAndTheNextMonthlyExpense() {
+        val j = Jalali.of(System.currentTimeMillis())
+        val now = Jalali.startOfJalali(j.y, j.m, 10) + 1
+        val records = listOf(
+            Rec("e", REC_EVENT, "تحویل بار", ts = Jalali.startOfJalali(j.y, j.m, 11)),
+            Rec("far", REC_EVENT, "دور", ts = Jalali.startOfJalali(j.y, j.m, 25)),
+            Rec("past", REC_EVENT, "گذشته", ts = Jalali.startOfJalali(j.y, j.m, 9)),
+            Rec("r", REC_RECURRING, "اجاره", extra = "12"),
+        )
+        assertEquals(listOf("e" to 1, "r" to 2), Daily.dueEvents(records, 3, now).map { it.first.id to it.second })
+        // a day already gone this month belongs to the next one
+        assertEquals(1, Daily.dueEvents(listOf(Rec("n", REC_RECURRING, "حقوق", extra = "1")), 31, now).size)
+    }
+
+    @Test fun aRegisteredSupplierIsListedBeforeAnyPurchase() = runBlocking {
+        repo.saveRecord(Rec("s", REC_SUPPLIER, "0912", "پخش نو"))
+        val a = supplierAccounts(db.stock().allDocs(), db.records().all()).single()
+        assertEquals("پخش نو", a.name)
+        assertEquals(0L, a.debt)
     }
 }

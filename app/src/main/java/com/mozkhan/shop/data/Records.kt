@@ -27,6 +27,12 @@ const val REC_OWNER = "OWNER"
 /** A monthly expense: [Rec.extra] = day of the Jalali month. */
 const val REC_RECURRING = "RECURRING"
 
+/** A dated note of the shop's calendar: [Rec.ts] = the day, [Rec.amount] optional. */
+const val REC_EVENT = "EVENT"
+
+/** A supplier entered by hand: [Rec.party] = name, [Rec.title] = phone. */
+const val REC_SUPPLIER = "SUPPLIER"
+
 const val FROM_TILL = "TILL"
 
 /** The small synced ledgers that are neither goods nor invoices (see the REC_ types). */

@@ -65,7 +65,7 @@ fun ChecklistScreen(vm: MainVm, onBack: () -> Unit, onOpenList: () -> Unit) {
         item(key = "search") {
             SearchField(query, { query = it }, "افزودن کالا: نام، بارکد یا تگ", Modifier.fillMaxWidth()) { ScanButton { query = it } }
         }
-        items(found, key = { "f" + it.id }) { p -> CheckRow(p, picked[p.id], { on -> if (on) pick(p) else picked.remove(p.id); query = "" }, { picked[p.id] = it }) }
+        items(found, key = { "f" + it.id }) { p -> CheckRow(vm, p, picked[p.id], { on -> if (on) pick(p) else picked.remove(p.id); query = "" }, { picked[p.id] = it }) }
 
         if (chosen.isNotEmpty()) item(key = "issue") {
             Button(
@@ -73,7 +73,7 @@ fun ChecklistScreen(vm: MainVm, onBack: () -> Unit, onOpenList: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("صدور درخواست خرید (" + Fmt.digits("${chosen.size}") + " کالا)") }
         }
-        if (extra.isNotEmpty()) items(extra, key = { "e" + it.id }) { p -> CheckRow(p, picked[p.id], { on -> if (on) pick(p) else picked.remove(p.id) }, { picked[p.id] = it }) }
+        if (extra.isNotEmpty()) items(extra, key = { "e" + it.id }) { p -> CheckRow(vm, p, picked[p.id], { on -> if (on) pick(p) else picked.remove(p.id) }, { picked[p.id] = it }) }
 
         item(key = "shorthead") {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -82,12 +82,13 @@ fun ChecklistScreen(vm: MainVm, onBack: () -> Unit, onOpenList: () -> Unit) {
             }
         }
         if (shortages.isEmpty()) item(key = "none") { EmptyState(Icons.Filled.Checklist, "کمبودی نیست", "هر کالای دیگری را با جستجو اضافه کنید.") }
-        items(shortages, key = { "s" + it.id }) { p -> CheckRow(p, picked[p.id], { on -> if (on) pick(p) else picked.remove(p.id) }, { picked[p.id] = it }) }
+        items(shortages, key = { "s" + it.id }) { p -> CheckRow(vm, p, picked[p.id], { on -> if (on) pick(p) else picked.remove(p.id) }, { picked[p.id] = it }) }
     }
 }
 
 @Composable
-private fun CheckRow(p: ProductWithStock, qty: Double?, onCheck: (Boolean) -> Unit, onQty: (Double) -> Unit) {
+private fun CheckRow(vm: MainVm, p: ProductWithStock, qty: Double?, onCheck: (Boolean) -> Unit, onQty: (Double) -> Unit) {
+    val alt = p.id in vm.prefs.altUnits.collectAsState().value
     AppCard {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -100,12 +101,13 @@ private fun CheckRow(p: ProductWithStock, qty: Double?, onCheck: (Boolean) -> Un
                     )
                 }
                 if (qty != null) {
-                    val step = Shopping.step(p, false) * Shopping.factor(p, false)
+                    val step = Shopping.unitStep(p, alt) * Shopping.unitFactor(p, alt)
                     QtyStepper(onPlus = { onQty(qty + step) }, onMinus = { if (qty - step > 0) onQty(qty - step) }) {
-                        Text(Fmt.qtyOf(qty, p.unit), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 6.dp))
+                        Text(Fmt.digits(Shopping.plain(qty / Shopping.unitFactor(p, alt))) + " " + Shopping.unitName(p, alt), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 6.dp))
                     }
                 }
             }
+            if (qty != null) UnitChips(p, alt) { vm.prefs.setAltUnit(p.id, it) }
         }
     }
 }

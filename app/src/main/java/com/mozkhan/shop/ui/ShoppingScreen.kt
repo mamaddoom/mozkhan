@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,19 +60,20 @@ fun ShoppingScreen(vm: MainVm, onBack: () -> Unit, onNewRequest: () -> Unit) {
     val methods by vm.prefs.payMethods.collectAsState()
     val cheques by vm.cheques.collectAsState()
     val pay = rememberPurchasePay()
+    val altUnits by vm.prefs.altUnits.collectAsState()
     var supplier by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
 
     val list = all.filter { it.listQty > 0 && it.trackStock }
     val requests = list.groupBy { it.listTs }.toSortedMap(reverseOrder())
     val bought = list.filter { vm.shopDrafts[it.id]?.bought == true }
-    fun lines() = bought.map { it.id to Shopping.line(it, vm.shopDrafts[it.id] ?: ShopDraft()) }
+    fun lines() = bought.map { it.id to Shopping.line(it, (vm.shopDrafts[it.id] ?: ShopDraft()).copy(byBox = Shopping.boxMode(it, it.id in altUnits))) }
     val boughtTotal = lines().sumOf { it.second.total }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "head") {
             ScreenHeader("لیست خرید", onBack) {
-                if (list.isNotEmpty()) IconButton(onClick = { shareText(context, shoppingText(list)) }) { Icon(Icons.Filled.Share, "ارسال لیست") }
+                if (list.isNotEmpty()) IconButton(onClick = { shareText(context, shoppingText(list, altUnits)) }) { Icon(Icons.Filled.Share, "ارسال لیست") }
                 TextButton(onClick = onNewRequest) { Text("+ درخواست جدید") }
             }
         }
@@ -87,7 +87,7 @@ fun ShoppingScreen(vm: MainVm, onBack: () -> Unit, onNewRequest: () -> Unit) {
                         "درخواست " + (if (ts > 0) Jalali.dateTime(ts) else "") + " • " + Fmt.digits("${rows.size}") + " کالا",
                         style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { shareText(context, shoppingText(rows)) }) { Icon(Icons.Filled.Share, "ارسال این درخواست") }
+                    IconButton(onClick = { shareText(context, shoppingText(rows, altUnits)) }) { Icon(Icons.Filled.Share, "ارسال این درخواست") }
                     TextButton(onClick = { rows.forEach { vm.shopDrafts[it.id] = (vm.shopDrafts[it.id] ?: ShopDraft()).copy(bought = true) } }) { Text("همه خریده شد") }
                 }
             }
@@ -98,7 +98,7 @@ fun ShoppingScreen(vm: MainVm, onBack: () -> Unit, onNewRequest: () -> Unit) {
             AppCard {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("جمع خرید: " + Fmt.money(boughtTotal, cur), style = MaterialTheme.typography.titleMedium)
-                    AppField(supplier, { supplier = it }, "تأمین‌کننده / فروشنده (اختیاری)", Modifier.fillMaxWidth())
+                    SupplierField(vm, supplier) { supplier = it }
                     PurchasePaySection(pay, boughtTotal, methods, cheques, cur)
                     Button(
                         onClick = { confirm = true },
@@ -127,15 +127,16 @@ fun ShoppingScreen(vm: MainVm, onBack: () -> Unit, onNewRequest: () -> Unit) {
 
 @Composable
 private fun ListRow(vm: MainVm, p: ProductWithStock, cur: Currency) {
-    val d = vm.shopDrafts[p.id] ?: ShopDraft()
+    val alt = p.id in vm.prefs.altUnits.collectAsState().value
+    val d = (vm.shopDrafts[p.id] ?: ShopDraft()).copy(byBox = Shopping.boxMode(p, alt))
     fun edit(change: (ShopDraft) -> ShopDraft) { vm.shopDrafts[p.id] = change(vm.shopDrafts[p.id] ?: ShopDraft()) }
-    val step = Shopping.step(p, d.byBox)
-    val factor = Shopping.factor(p, d.byBox)
+    val step = Shopping.unitStep(p, alt)
+    val factor = Shopping.unitFactor(p, alt)
     val shown = p.listQty / factor
     // keeps what is being typed ("1." or empty) until the stored quantity really differs from it
-    var typed by remember(p.id, d.byBox) { mutableStateOf(Shopping.plain(shown)) }
+    var typed by remember(p.id, alt) { mutableStateOf(Shopping.plain(shown)) }
     if (Fmt.parseDouble(typed) > 0 && kotlin.math.abs(Fmt.parseDouble(typed) - shown) > 0.0005) typed = Shopping.plain(shown)
-    val unitName = when { d.byBox -> "باکس"; p.unit == Measure.WEIGHT -> "کیلوگرم"; p.unit == Measure.VOLUME -> "لیتر"; else -> "عدد" }
+    val unitName = Shopping.unitName(p, alt)
     val line = Shopping.line(p, d)
 
     fun set(v: Double) {
@@ -159,10 +160,7 @@ private fun ListRow(vm: MainVm, p: ProductWithStock, cur: Currency) {
                     Modifier.weight(1f).padding(horizontal = 8.dp), suffix = unitName,
                 )
             }
-            if (p.hasBox && p.unit == Measure.PIECE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!d.byBox, { edit { it.copy(byBox = false, price = null) } }, label = { Text("عدد") })
-                FilterChip(d.byBox, { edit { it.copy(byBox = true, price = null) } }, label = { Text("باکس (" + Fmt.digits(p.boxSize.toString()) + " عدد)") })
-            }
+            UnitChips(p, alt) { a -> vm.prefs.setAltUnit(p.id, a); edit { it.copy(price = null) } }
             if (d.bought) {
                 val per = when { d.byBox -> "هر باکس"; p.unit == Measure.WEIGHT -> "هر کیلو"; p.unit == Measure.VOLUME -> "هر لیتر"; else -> "هر عدد" }
                 MoneyField("قیمت خرید ($per)", line.price, cur, { v -> edit { it.copy(price = v) } }, Modifier.fillMaxWidth())
@@ -179,6 +177,6 @@ private fun ListRow(vm: MainVm, p: ProductWithStock, cur: Currency) {
     }
 }
 
-/** The list as a plain message for the supplier: names and quantities only, never prices. */
-fun shoppingText(list: List<ProductWithStock>): String =
-    "لیست خرید\n" + list.joinToString("\n") { "• " + it.name + " — " + Fmt.qtyOf(it.listQty, it.unit) }
+/** The list as a plain message for the supplier: names and quantities (in the unit chosen for each), never prices. */
+fun shoppingText(list: List<ProductWithStock>, altUnits: Set<String> = emptySet()): String =
+    "لیست خرید\n" + list.joinToString("\n") { "• " + it.name + " — " + Shopping.qtyText(it, it.listQty, it.id in altUnits) }

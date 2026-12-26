@@ -17,6 +17,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,15 +36,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.mozkhan.shop.data.REC_EVENT
 import com.mozkhan.shop.data.REC_RECURRING
 import com.mozkhan.shop.data.recurringDue
 import com.mozkhan.shop.util.Fmt
 import com.mozkhan.shop.util.Jalali
 import java.util.Calendar
 
-data class DueItem(val day: Long, val title: String, val amount: Long, val overdue: Boolean)
+data class DueItem(val day: Long, val title: String, val amount: Long, val overdue: Boolean, val eventId: String? = null)
 
-/** Cheques still to be cashed and monthly expenses, on a Jalali month grid. */
+/** Cheques still to be cashed, monthly expenses and the shop's own events, on a Jalali month grid. */
 @Composable
 fun CalendarScreen(vm: MainVm, onBack: () -> Unit) {
     val cur by vm.currency.collectAsState()
@@ -49,6 +55,8 @@ fun CalendarScreen(vm: MainVm, onBack: () -> Unit) {
     val now = Jalali.of(today)
     var offset by remember { mutableStateOf(0) }
     var picked by remember { mutableStateOf<Int?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var drop by remember { mutableStateOf<String?>(null) }
     val months = now.y * 12 + (now.m - 1) + offset
     val y = months / 12
     val m = months % 12 + 1
@@ -63,11 +71,18 @@ fun CalendarScreen(vm: MainVm, onBack: () -> Unit) {
     } + records.filter { it.type == REC_RECURRING }.mapNotNull { r ->
         val d = recurringDue(r, y, m)
         if (d < Jalali.startOfDay(r.ts)) null else DueItem(d, r.title + " (ماهانه)", r.amount, false)
-    }
+    } + records.filter { it.type == REC_EVENT }.map { DueItem(Jalali.startOfDay(it.ts), it.title, it.amount, false, it.id) }
     val inMonth = due.filter { val j = Jalali.of(it.day); j.y == y && j.m == m }.sortedBy { it.day }
     val byDay = inMonth.groupBy { Jalali.of(it.day).d }
     val overdue = due.filter { it.overdue && it !in inMonth }.sortedBy { it.day }
     val shown = picked?.let { byDay[it].orEmpty() } ?: inMonth
+
+    if (adding) {
+        // the picked day; else today in this month, else the first of the shown month
+        val day = Jalali.startOfJalali(y, m, picked ?: if (offset == 0) now.d else 1)
+        EventDialog(day, cur, { adding = false }) { title, amount -> vm.addEvent(title, amount, day) }
+    }
+    drop?.let { id -> ConfirmDelete("رویداد حذف شود؟", { drop = null }) { vm.deleteRecord(id) } }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("تقویم سررسید", onBack) }
@@ -110,12 +125,37 @@ fun CalendarScreen(vm: MainVm, onBack: () -> Unit) {
         items(overdue) { DueRow(it, Fmt.money(it.amount, cur)) }
         item { SectionTitle(picked?.let { "روز " + Fmt.digits("$it") } ?: "این ماه") }
         if (shown.isEmpty()) item { Text("سررسیدی نیست.", style = MaterialTheme.typography.bodySmall) }
-        items(shown) { DueRow(it, Fmt.money(it.amount, cur)) }
+        items(shown) { d -> DueRow(d, if (d.amount > 0) Fmt.money(d.amount, cur) else "", d.eventId?.let { id -> { drop = id } }) }
+        item {
+            OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("+ ثبت رویداد") }
+        }
     }
 }
 
 @Composable
-private fun DueRow(d: DueItem, amount: String) {
+private fun EventDialog(day: Long, cur: com.mozkhan.shop.util.Currency, onDismiss: () -> Unit, onOk: (String, Long) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf(0L) }
+    var sent by remember { mutableStateOf(false) }
+    ImeAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("رویداد " + Jalali.date(day)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppField(title, { title = it }, "عنوان رویداد", Modifier.fillMaxWidth())
+                MoneyField("مبلغ (اختیاری)", amount, cur, { amount = it }, Modifier.fillMaxWidth())
+                Text("برای روز دیگر، اول آن روز را در تقویم انتخاب کنید.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = title.isNotBlank() && !sent, onClick = { if (!sent) { sent = true; onOk(title, amount); onDismiss() } }) { Text("ثبت") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } },
+    )
+}
+
+@Composable
+private fun DueRow(d: DueItem, amount: String, onDelete: (() -> Unit)? = null) {
     AppCard {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -123,6 +163,7 @@ private fun DueRow(d: DueItem, amount: String) {
                 Text(Jalali.date(d.day), style = MaterialTheme.typography.bodySmall, color = if (d.overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(amount, style = MaterialTheme.typography.titleSmall)
+            if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Filled.DeleteOutline, "حذف", tint = MaterialTheme.colorScheme.error) }
         }
     }
 }

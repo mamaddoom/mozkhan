@@ -1,5 +1,11 @@
 package com.mozkhan.shop.ui
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -68,9 +74,46 @@ fun QtyStepper(onPlus: () -> Unit, onMinus: () -> Unit, content: @Composable Row
     }
 }
 
+/** box / piece, or kilo / gram: the first one is the default. Nothing for goods with a single unit. */
+@Composable
+fun UnitChips(p: com.mozkhan.shop.data.ProductWithStock, alt: Boolean, onAlt: (Boolean) -> Unit) {
+    val box = com.mozkhan.shop.util.Shopping.canBox(p)
+    if (!box && !p.isWeight) return
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(!alt, { if (alt) onAlt(false) }, label = { Text(if (box) "باکس (" + com.mozkhan.shop.util.Fmt.digits("${p.boxSize}") + " عدد)" else "کیلو") })
+        FilterChip(alt, { if (!alt) onAlt(true) }, label = { Text(if (box) "عدد" else "گرم") })
+    }
+}
+
 @Composable
 fun MarginWarning(buy: Long, sell: Long, minPercent: Int) {
     com.mozkhan.shop.util.marginWarning(buy, sell, minPercent)?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+/** A lower, smaller-lettered search box for the sale screen, where the invoice needs the room. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun CompactSearch(query: String, onChange: (String) -> Unit, placeholder: String, actions: @Composable RowScope.() -> Unit) {
+    val source = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface)
+    val shape = MaterialTheme.shapes.medium
+    androidx.compose.foundation.text.BasicTextField(
+        value = query, onValueChange = onChange, singleLine = true, textStyle = style, interactionSource = source,
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+        modifier = Modifier.fillMaxWidth().height(44.dp),
+    ) { inner ->
+        androidx.compose.material3.OutlinedTextFieldDefaults.DecorationBox(
+            value = query, innerTextField = inner, enabled = true, singleLine = true,
+            visualTransformation = androidx.compose.ui.text.input.VisualTransformation.None, interactionSource = source,
+            placeholder = { Text(placeholder, style = MaterialTheme.typography.bodySmall, maxLines = 1) },
+            leadingIcon = { Icon(Icons.Filled.Search, null, Modifier.size(20.dp)) },
+            trailingIcon = { Row { if (query.isNotEmpty()) IconButton({ onChange("") }, Modifier.size(40.dp)) { Icon(Icons.Filled.Close, "پاک کردن") }; actions() } },
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            container = {
+                androidx.compose.material3.OutlinedTextFieldDefaults.ContainerBox(true, false, source, androidx.compose.material3.OutlinedTextFieldDefaults.colors(), shape)
+            },
+        )
     }
 }

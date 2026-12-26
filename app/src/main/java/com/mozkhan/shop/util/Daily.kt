@@ -12,6 +12,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.mozkhan.shop.ShopApp
 import com.mozkhan.shop.data.runRecurring
+import com.mozkhan.shop.data.recurringDue
+import com.mozkhan.shop.data.REC_EVENT
+import com.mozkhan.shop.data.REC_RECURRING
+import com.mozkhan.shop.data.Rec
 import com.mozkhan.shop.data.Cheque
 import com.mozkhan.shop.data.ProductWithStock
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +56,25 @@ object Daily {
             .filter { it.second <= days }
             .sortedBy { it.second }
 
+    /** calendar events and monthly expenses falling today or within [days] days, soonest first */
+    fun dueEvents(list: List<Rec>, days: Int, now: Long = System.currentTimeMillis()): List<Pair<Rec, Int>> {
+        val today = Jalali.startOfDay(now)
+        val j = Jalali.of(today)
+        val next = if (j.m == 12) Jalali.startOfJalali(j.y + 1, 1, 1) else Jalali.startOfJalali(j.y, j.m + 1, 1)
+        val n = Jalali.of(next)
+        fun until(day: Long) = Math.round((day - today) / DAY.toDouble()).toInt()
+        return list.filter { !it.deleted }.mapNotNull { r ->
+            when (r.type) {
+                REC_EVENT -> r to until(Jalali.startOfDay(r.ts))
+                REC_RECURRING -> {
+                    val day = recurringDue(r, j.y, j.m).takeIf { it >= today } ?: recurringDue(r, n.y, n.m)
+                    r to until(day)
+                }
+                else -> null
+            }
+        }.filter { it.second in 0..days }.sortedBy { it.second }
+    }
+
     fun whenText(days: Int): String = when {
         days < 0 -> Fmt.digits("${-days} روز گذشته")
         days == 0 -> "امروز"
@@ -82,6 +105,19 @@ object Daily {
                 )
             }
             p.setRemindedOn("cheques", today)
+        }
+        if (p.remindCalendar.value && hour >= p.calendarHour.value && p.remindedOn("calendar") < today) {
+            val due = dueEvents(app.repo.db.records().list(listOf(REC_EVENT, REC_RECURRING)), p.calendarDays.value)
+            if (due.isNotEmpty()) {
+                Notifier.show(
+                    app, Notifier.ID_CALENDAR,
+                    Fmt.digits("${due.size} رویداد نزدیک"),
+                    due.joinToString("، ") { it.first.title },
+                    due.map { (r, d) -> r.title + " • " + whenText(d) + (if (r.amount > 0) " • " + Fmt.money(r.amount, cur) else "") },
+                    route = "calendar",
+                )
+                p.setRemindedOn("calendar", today)
+            }
         }
         if (p.lowAlert.value && p.remindedOn("low") < today) {
             val low = lowList(app.repo.products.first())
