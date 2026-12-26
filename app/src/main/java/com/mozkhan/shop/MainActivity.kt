@@ -32,6 +32,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as ShopApp).sync.onScreen(true)
+    }
+
+    override fun onStop() {
+        (application as ShopApp).sync.onScreen(false)
+        super.onStop()
+    }
+
     /** a tapped notification (cheques due, low stock) while the app is already open */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

@@ -69,7 +69,7 @@ fun ReportsScreen(vm: MainVm) {
                 FilterChip(section == 1, { section = 1 }, label = { Text("خریدها") })
             }
         }
-        if (section == 1) purchaseSection(r, cur, cheques, purchaseQuery, { purchaseQuery = it }, { voidAsk = it }, { linkAsk = it }) else {
+        if (section == 1) purchaseSection(vm, r, cur, cheques, purchaseQuery, { purchaseQuery = it }, { voidAsk = it }, { linkAsk = it }) else {
         item {
             val shown = if (filtered) gross else net
             val col = if (shown >= 0) MaterialTheme.extra.profit else MaterialTheme.extra.loss
@@ -116,7 +116,8 @@ fun ReportsScreen(vm: MainVm) {
                 }
             }
         }
-        val byPay = r.sales.filter { !it.voided }.groupBy { it.payment }.map { (k, l) -> k to (l.size to l.sumOf { it.total }) }
+        val byPay = r.sales.filter { !it.voided }.flatMap { com.mozkhan.shop.util.PayMethods.parts(it.payment, it.total).entries }
+            .groupBy { it.key }.map { (k, l) -> k to (l.size to l.sumOf { it.value }) }
             .sortedByDescending { it.second.second }
         if (!filtered && byPay.isNotEmpty()) item {
             AppCard {
@@ -272,6 +273,7 @@ internal fun SaleDetailDialog(vm: MainVm, s: Sale, cur: Currency, onDismiss: () 
                 SumRow("جمع", Fmt.money(s.total, cur))
                 SumRow("سود", Fmt.money(s.total - s.cost, cur), MaterialTheme.extra.profit)
                 if (s.payment == "CREDIT") SumRow("نحوهٔ پرداخت", "نسیه")
+                if (com.mozkhan.shop.util.PayMethods.isMix(s.payment)) com.mozkhan.shop.util.PayMethods.parts(s.payment, s.total).forEach { (k, v) -> SumRow("پرداخت " + payFa(k), Fmt.money(v, cur)) }
                 if (s.deviceName.isNotBlank()) SumRow("فروشنده", s.deviceName)
                 if (confirm) Text("با ابطال، کالاها به موجودی برمی‌گردند. مطمئن هستید؟", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }

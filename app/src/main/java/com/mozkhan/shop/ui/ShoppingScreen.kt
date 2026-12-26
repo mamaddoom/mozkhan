@@ -39,6 +39,7 @@ import com.mozkhan.shop.data.Measure
 import com.mozkhan.shop.data.ProductWithStock
 import com.mozkhan.shop.util.Currency
 import com.mozkhan.shop.util.Fmt
+import com.mozkhan.shop.util.Jalali
 import com.mozkhan.shop.util.Shopping
 
 /** Edits of one list row that are not recorded yet. Prices are per box when [byBox], else per piece / kilo / litre. */
@@ -47,92 +48,75 @@ data class ShopDraft(
     val byBox: Boolean = false,
     val price: Long? = null,
     val sell: Long? = null,
+    val boxSell: Long? = null,
 )
 
-/** Own shopping list plus the shortages; ticked rows are recorded as purchases (stock and prices are updated). */
+/** Purchases are entered from the issued requests; ticked rows are recorded (stock and prices are updated). */
 @Composable
-fun ShoppingScreen(vm: MainVm, onBack: () -> Unit) {
+fun ShoppingScreen(vm: MainVm, onBack: () -> Unit, onNewRequest: () -> Unit) {
     val cur by vm.currency.collectAsState()
     val all by vm.allProducts.collectAsState()
-    var query by remember { mutableStateOf("") }
+    val methods by vm.prefs.payMethods.collectAsState()
+    val cheques by vm.cheques.collectAsState()
+    val pay = rememberPurchasePay()
     var supplier by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
 
     val list = all.filter { it.listQty > 0 && it.trackStock }
-    val shortages = all.filter { Shopping.isShort(it) && it.listQty <= 0 }
-    val q = Fmt.normalize(query).trim()
-    val found = if (q.isEmpty()) emptyList() else all.filter { it.trackStock && it.listQty <= 0 && it.matches(q) }.take(8)
+    val requests = list.groupBy { it.listTs }.toSortedMap(reverseOrder())
     val bought = list.filter { vm.shopDrafts[it.id]?.bought == true }
-    val boughtTotal = bought.sumOf { Shopping.line(it, vm.shopDrafts[it.id] ?: ShopDraft()).total }
-
-    fun add(p: ProductWithStock) = vm.setListQty(p.id, Shopping.defaultQty(p))
+    fun lines() = bought.map { it.id to Shopping.line(it, vm.shopDrafts[it.id] ?: ShopDraft()) }
+    val boughtTotal = lines().sumOf { it.second.total }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "head") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
-                Text("لیست خرید", style = MaterialTheme.typography.headlineSmall)
-            }
+            ScreenHeader("لیست خرید", onBack) { TextButton(onClick = onNewRequest) { Text("+ درخواست جدید") } }
         }
-        item(key = "search") { AppField(query, { query = it }, "افزودن کالا: نام، بارکد یا تگ", Modifier.fillMaxWidth()) }
-        items(found, key = { "f" + it.id }) { p -> AddRow(p) { add(p); query = "" } }
-
         if (list.isEmpty()) item(key = "empty") {
-            EmptyState(Icons.Filled.Checklist, "لیست خرید خالی است", "از کمبودی‌ها یا با جستجو کالا اضافه کنید.")
+            EmptyState(Icons.Filled.Checklist, "درخواست خرید بازی نیست", "از «چک‌لیست خرید» درخواست خرید صادر کنید.")
         }
-        items(list, key = { "l" + it.id }) { p -> ListRow(vm, p, cur) }
-
-        if (bought.isNotEmpty()) item(key = "submit") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppField(supplier, { supplier = it }, "تأمین‌کننده / فروشنده (اختیاری)", Modifier.fillMaxWidth())
-                Button(
-                    onClick = { confirm = true },
-                    enabled = bought.all { Shopping.line(it, vm.shopDrafts[it.id] ?: ShopDraft()).valid },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("ثبت خرید " + Fmt.digits(bought.size.toString()) + " کالا • " + Fmt.money(boughtTotal, cur)) }
-            }
-        }
-
-        if (shortages.isNotEmpty()) {
-            item(key = "shorthead") {
+        requests.forEach { (ts, rows) ->
+            item(key = "h$ts") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("کمبودی‌ها (" + Fmt.digits(shortages.size.toString()) + ")", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { shortages.forEach(::add) }) { Text("افزودن همه") }
+                    Text(
+                        "درخواست " + (if (ts > 0) Jalali.dateTime(ts) else "") + " • " + Fmt.digits("${rows.size}") + " کالا",
+                        style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { rows.forEach { vm.shopDrafts[it.id] = (vm.shopDrafts[it.id] ?: ShopDraft()).copy(bought = true) } }) { Text("همه خریده شد") }
                 }
             }
-            items(shortages, key = { "s" + it.id }) { p -> AddRow(p) { add(p) } }
+            items(rows, key = { "l" + it.id }) { p -> ListRow(vm, p, cur) }
+        }
+
+        if (bought.isNotEmpty()) item(key = "submit") {
+            AppCard {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("جمع خرید: " + Fmt.money(boughtTotal, cur), style = MaterialTheme.typography.titleMedium)
+                    AppField(supplier, { supplier = it }, "تأمین‌کننده / فروشنده (اختیاری)", Modifier.fillMaxWidth())
+                    PurchasePaySection(pay, boughtTotal, methods, cheques, cur)
+                    Button(
+                        onClick = { confirm = true },
+                        enabled = lines().all { it.second.valid } && pay.valid(boughtTotal),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("ثبت خرید " + Fmt.digits(bought.size.toString()) + " کالا") }
+                }
+            }
         }
     }
 
     if (confirm) ImeAlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("ثبت خرید") },
-        text = { Text("موجودی و قیمت " + Fmt.digits(bought.size.toString()) + " کالا به‌روز شود؟\nمبلغ کل: " + Fmt.money(boughtTotal, cur) + " (نقدی)") },
+        text = { Text("موجودی و قیمت " + Fmt.digits(bought.size.toString()) + " کالا به‌روز شود؟\nمبلغ کل: " + Fmt.money(boughtTotal, cur)) },
         confirmButton = {
             TextButton(onClick = {
                 confirm = false
-                bought.forEach { p ->
-                    val d = vm.shopDrafts.remove(p.id) ?: return@forEach // already recorded (double tap)
-                    val l = Shopping.line(p, d)
-                    vm.restock(p.id, l.qtyBase, l.unitCost, l.newBuy, l.newSell, l.newBoxBuy, null, supplier)
-                }
+                val recorded = lines().filter { vm.shopDrafts.remove(it.first) != null } // empty on a double tap
+                if (recorded.isNotEmpty()) vm.recordPurchases(recorded, supplier, pay.choice(boughtTotal, supplier))
             }) { Text("ثبت") }
         },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("انصراف") } },
     )
-}
-
-@Composable
-private fun AddRow(p: ProductWithStock, onAdd: () -> Unit) {
-    AppCard {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("موجودی " + Fmt.qtyOf(p.stock, p.unit), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            OutlinedButton(onClick = onAdd) { Text("افزودن") }
-        }
-    }
 }
 
 @Composable
@@ -163,13 +147,11 @@ private fun ListRow(vm: MainVm, p: ProductWithStock, cur: Currency) {
                 }
                 IconButton(onClick = { vm.shopDrafts.remove(p.id); vm.setListQty(p.id, 0.0) }) { Icon(Icons.Filled.Close, "حذف از لیست") }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalIconButton(onClick = { set(shown + step) }) { Icon(Icons.Filled.Add, "بیشتر") }
+            QtyStepper(onPlus = { set(shown + step) }, onMinus = { if (shown - step > 0.0005) set(shown - step) }) {
                 NumberField(
                     "مقدار", typed, { t -> typed = t; val v = Fmt.parseDouble(t); if (v > 0) vm.setListQty(p.id, v * factor) },
-                    Modifier.weight(1f), suffix = unitName,
+                    Modifier.weight(1f).padding(horizontal = 8.dp), suffix = unitName,
                 )
-                FilledTonalIconButton(onClick = { if (shown - step > 0.0005) set(shown - step) }) { Icon(Icons.Filled.Remove, "کمتر") }
             }
             if (p.hasBox && p.unit == Measure.PIECE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(!d.byBox, { edit { it.copy(byBox = false, price = null) } }, label = { Text("عدد") })
@@ -182,6 +164,7 @@ private fun ListRow(vm: MainVm, p: ProductWithStock, cur: Currency) {
                 if (p.sellable) {
                     val sellPer = if (d.byBox) "هر عدد" else per
                     MoneyField("قیمت فروش ($sellPer)", d.sell ?: p.sellPrice, cur, { v -> edit { it.copy(sell = v) } }, Modifier.fillMaxWidth())
+                    if (p.hasBox) MoneyField("قیمت فروش باکس", d.boxSell ?: p.boxSellPrice, cur, { v -> edit { it.copy(boxSell = v) } }, Modifier.fillMaxWidth())
                     if ((d.sell ?: p.sellPrice) in 1 until line.newBuy) Text(
                         "قیمت فروش کمتر از قیمت خرید است.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,

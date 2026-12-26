@@ -24,13 +24,14 @@ import com.mozkhan.shop.data.Cheque
 import com.mozkhan.shop.util.Currency
 import com.mozkhan.shop.util.Fmt
 import com.mozkhan.shop.util.Jalali
+import com.mozkhan.shop.util.PayMethods
 
 /**
  * The purchase report of the chosen period: the total at the top, then every purchase with how it was paid (cash, or which
  * cheque). A purchase can be pointed at a cheque (or back to cash) right here; one cheque may pay many purchases.
  */
 internal fun LazyListScope.purchaseSection(
-    r: ReportData, cur: Currency, cheques: List<Cheque>,
+    vm: MainVm, r: ReportData, cur: Currency, cheques: List<Cheque>,
     query: String, onQuery: (String) -> Unit,
     onVoid: (PurchaseRow) -> Unit, onLink: (PurchaseRow) -> Unit,
 ) {
@@ -38,7 +39,14 @@ internal fun LazyListScope.purchaseSection(
     val rows = r.purchaseRows.filter { q.isEmpty() || it.productName.contains(q, true) || it.supplier.contains(q, true) }
     val byCheque = cheques.associateBy { it.id }
     val total = rows.sumOf { it.cost }
-    val byChequeSum = rows.filter { it.chequeId != null }.sumOf { it.cost }
+    // a split row is shared out by its parts (scaled to the row cost)
+    fun part(x: PurchaseRow, m: String): Long = when {
+        !PayMethods.isMix(x.payment) -> if ((x.payment.ifEmpty { if (x.chequeId != null) PayMethods.CHEQUE else PayMethods.CASH }) == m) x.cost else 0
+        else -> PayMethods.parts(x.payment, x.cost).let { p -> Math.round(x.cost.toDouble() * (p[m] ?: 0) / p.values.sum().coerceAtLeast(1)) }
+    }
+    val byChequeSum = rows.sumOf { part(it, PayMethods.CHEQUE) }
+    val cashSum = rows.sumOf { part(it, PayMethods.CASH) }
+    val otherSum = total - byChequeSum - cashSum
 
     item(key = "ptotal") {
         AppCard(container = MaterialTheme.extra.warn.copy(alpha = 0.10f)) {
@@ -54,16 +62,13 @@ internal fun LazyListScope.purchaseSection(
     }
     item(key = "pkpi") {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Kpi("نقدی", Fmt.money(total - byChequeSum, cur), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+            Kpi("نقدی", Fmt.money(cashSum, cur), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
             Kpi("با چک", Fmt.money(byChequeSum, cur), MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+            if (otherSum > 0) Kpi("کارت و سایر", Fmt.money(otherSum, cur), MaterialTheme.extra.profit, Modifier.weight(1f))
         }
     }
     item(key = "psearch") {
-        AppField(
-            query, onQuery, "جستجو در خریدها (کالا یا فروشنده)", Modifier.fillMaxWidth(),
-            leading = { Icon(Icons.Filled.Search, null) },
-            trailing = { if (query.isNotEmpty()) IconButton({ onQuery("") }) { Icon(Icons.Filled.Close, "پاک کردن") } },
-        )
+        SearchField(query, onQuery, "جستجو در خریدها (کالا یا فروشنده)", Modifier.fillMaxWidth()) { ScanNameButton(vm, onQuery) }
     }
     if (rows.isEmpty()) item(key = "pempty") {
         EmptyState(Icons.Filled.ShoppingCart, "خریدی ثبت نشده", "از «خرید جدید» در صفحهٔ کالا یا انبار کافه استفاده کنید.")
@@ -85,7 +90,7 @@ internal fun LazyListScope.purchaseSection(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val c = pr.chequeId?.let { byCheque[it] }
                     when {
-                        pr.chequeId == null -> Pill("نقدی", MaterialTheme.colorScheme.primary)
+                        pr.chequeId == null -> Pill(if (pr.payment.isEmpty()) "نقدی" else PayMethods.label(pr.payment), MaterialTheme.colorScheme.primary)
                         c == null -> Pill("چک حذف‌شده", MaterialTheme.colorScheme.error)
                         else -> Pill("چک " + Fmt.digits(c.number) + " • " + Jalali.date(c.dueDate) + " • " + chequeStatusFa(c.status), MaterialTheme.colorScheme.secondary)
                     }

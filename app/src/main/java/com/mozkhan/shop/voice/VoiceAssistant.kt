@@ -92,7 +92,7 @@ object VoiceAssistant {
     /** Payment method named in "ثبت کن کارت به کارت"; null when nothing was said (the default method is used). */
     fun method(words: String, methods: List<PayMethod>): PayMethod? {
         if (words.isBlank()) return null
-        val all = methods.filter { it.enabled }
+        val all = methods.filter { it.enabled && it.id != com.mozkhan.shop.util.PayMethods.MIX }
         // spoken numbers in names: "دستگاه یک" == "دستگاه ۱"
         fun spoken(s: String): String {
             val t = VoiceParser.tokens(s)

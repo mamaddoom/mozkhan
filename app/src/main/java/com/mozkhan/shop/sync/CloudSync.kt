@@ -96,6 +96,8 @@ data class SyncState(
  * CONFLICTS — stock moves / invoice lines are immutable (merge without conflicts); other rows use last-writer-wins on
  * `updatedAt`, except that voided / deleted is STICKY (see [SyncRules]).
  */
+private const val BACKGROUND_PAUSE_MS = 120_000L
+
 class CloudSync(private val ctx: Context, private val db: AppDb, private val scope: CoroutineScope, private val prefs: Prefs) {
 
     private fun hasApp(): Boolean = runCatching { FirebaseApp.getApps(ctx).isNotEmpty() }.getOrDefault(false)
@@ -129,7 +131,7 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
 
     /** One cheap read from the SERVER (never the cache): the honest answer to "are we connected?". */
     fun checkOnline() {
-        if (!active || probeJob?.isActive == true) return
+        if (!active || paused || probeJob?.isActive == true) return
         probeJob = scope.launch(Dispatchers.IO) {
             if (!hasNetwork()) { _state.update { it.copy(online = false) }; return@launch }
             val ok = try {
@@ -356,6 +358,34 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
         }
         active = false
         _state.update { it.copy(running = false, ready = false, online = null) }
+    }
+
+    @Volatile private var paused = false
+    private var pauseJob: Job? = null
+
+    /**
+     * The open connection to the cloud costs battery (keep-alives, radio wake-ups): it is closed a while after the app
+     * left the screen, once nothing waits to be uploaded, and reopened the moment the app is shown again.
+     */
+    fun onScreen(visible: Boolean) {
+        pauseJob?.cancel()
+        pauseJob = null
+        if (visible) {
+            if (paused) {
+                paused = false
+                runCatching { FirebaseFirestore.getInstance().enableNetwork() }
+                checkOnline()
+            }
+        } else if (active) {
+            pauseJob = scope.launch(Dispatchers.IO) {
+                delay(BACKGROUND_PAUSE_MS)
+                while (db.outbox().count() > 0) delay(60_000)
+                if (active) {
+                    paused = true
+                    runCatching { FirebaseFirestore.getInstance().disableNetwork() }
+                }
+            }
+        }
     }
 
     /** Reconnects (cheap: only what changed since the last time is read). Does nothing while sync is switched off. */
@@ -763,7 +793,7 @@ internal fun Product.toMap(): Map<String, Any?> = mapOf(
     "buyPrice" to buyPrice, "sellPrice" to sellPrice, "minStock" to minStock, "fingerprints" to fingerprints,
     "favorite" to favorite, "deleted" to deleted, "updatedAt" to updatedAt,
     "boxBarcode" to boxBarcode, "boxSize" to boxSize, "boxBuyPrice" to boxBuyPrice, "boxSellPrice" to boxSellPrice,
-    "trackStock" to trackStock, "code" to code, "kind" to kind, "tags" to tags, "listQty" to listQty, "buyQty" to buyQty,
+    "trackStock" to trackStock, "code" to code, "kind" to kind, "tags" to tags, "listQty" to listQty, "buyQty" to buyQty, "listTs" to listTs,
 )
 
 internal fun Map<String, Any?>.toProduct() = Product(
@@ -773,7 +803,7 @@ internal fun Map<String, Any?>.toProduct() = Product(
     favorite = b("favorite"), deleted = b("deleted"), updatedAt = l("updatedAt"),
     boxBarcode = sn("boxBarcode"), boxSize = l("boxSize").toInt(), boxBuyPrice = l("boxBuyPrice"), boxSellPrice = l("boxSellPrice"),
     trackStock = b("trackStock", true), code = s("code"), kind = s("kind", "GOODS"),
-    tags = s("tags"), listQty = dbl("listQty"), buyQty = dbl("buyQty"),
+    tags = s("tags"), listQty = dbl("listQty"), buyQty = dbl("buyQty"), listTs = l("listTs"),
 ).also { require(it.id.isNotEmpty()) }
 
 internal fun StockMove.toMap(): Map<String, Any?> = mapOf(
@@ -783,10 +813,10 @@ internal fun StockMove.toMap(): Map<String, Any?> = mapOf(
 internal fun Map<String, Any?>.toMove() = StockMove(s("id"), s("productId"), dbl("qty"), s("reason"), sn("refId"), l("ts"), dbl("unitCost")).also { require(it.id.isNotEmpty()) }
 
 internal fun StockDoc.toMap(): Map<String, Any?> = mapOf(
-    "id" to id, "ts" to ts, "kind" to kind, "note" to note, "cost" to cost, "voided" to voided, "updatedAt" to updatedAt, "counted" to counted, "chequeId" to chequeId, "priceBasis" to priceBasis,
+    "id" to id, "ts" to ts, "kind" to kind, "note" to note, "cost" to cost, "voided" to voided, "updatedAt" to updatedAt, "counted" to counted, "chequeId" to chequeId, "priceBasis" to priceBasis, "payment" to payment,
 )
 
-internal fun Map<String, Any?>.toDoc() = StockDoc(s("id"), l("ts"), s("kind"), s("note"), l("cost"), b("voided"), l("updatedAt", l("ts")), b("counted"), (this["chequeId"] as? String)?.ifBlank { null }, s("priceBasis").ifBlank { "BUY" }).also { require(it.id.isNotEmpty()) }
+internal fun Map<String, Any?>.toDoc() = StockDoc(s("id"), l("ts"), s("kind"), s("note"), l("cost"), b("voided"), l("updatedAt", l("ts")), b("counted"), (this["chequeId"] as? String)?.ifBlank { null }, s("priceBasis").ifBlank { "BUY" }, s("payment")).also { require(it.id.isNotEmpty()) }
 
 internal fun Sale.toMap(): Map<String, Any?> = mapOf(
     "id" to id, "ts" to ts, "subtotal" to subtotal, "discount" to discount, "total" to total, "cost" to cost,

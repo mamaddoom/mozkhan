@@ -42,10 +42,7 @@ fun InventoryScreen(vm: MainVm, onBack: () -> Unit, onEdit: (String) -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
-                Text("گزارش انبار", style = MaterialTheme.typography.headlineSmall)
-            }
+            ScreenHeader("گزارش انبار", onBack)
         }
         item { FilterBar(vm) }
         item {
@@ -104,9 +101,7 @@ fun InventoryScreen(vm: MainVm, onBack: () -> Unit, onEdit: (String) -> Unit) {
         }
         item { SectionTitle("همهٔ کالاها") }
         item {
-            AppField(query, { query = it }, "جستجو در کالاها (اسم، بارکد، کد، تگ)", Modifier.fillMaxWidth(),
-                leading = { Icon(Icons.Filled.Search, null) },
-                trailing = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "پاک کردن") } })
+            SearchField(query, { query = it }, "جستجو در کالاها (اسم، بارکد، کد، تگ)", Modifier.fillMaxWidth()) { ScanButton { query = it } }
         }
         if (shown.isEmpty()) item { EmptyState(Icons.Filled.Inventory2, "کالایی نیست", "با این فیلتر کالایی پیدا نشد.") }
         items(shown.take(120), key = { "a" + it.id }) { p -> StockRow(p, cur, onEdit) }

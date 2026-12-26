@@ -57,10 +57,7 @@ fun CreditScreen(vm: MainVm, onBack: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
-                    Text("نسیه", style = MaterialTheme.typography.headlineSmall)
-                }
+                ScreenHeader("نسیه", onBack)
             }
             item {
                 AppCard(container = MaterialTheme.extra.warn.copy(alpha = 0.10f)) {
@@ -137,14 +134,7 @@ private fun CustomerDetail(vm: MainVm, c: CustomerDebt, cur: Currency, onBack: (
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
-                Column(Modifier.weight(1f)) {
-                    Text(c.customer.name, style = MaterialTheme.typography.headlineSmall)
-                    if (c.customer.phone.isNotBlank()) Text(Fmt.digits(c.customer.phone), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton(onClick = { delete = true }) { Icon(Icons.Filled.DeleteOutline, "حذف", tint = MaterialTheme.colorScheme.error) }
-            }
+            ScreenHeader(c.customer.name, onBack, subtitle = c.customer.phone.takeIf { it.isNotBlank() }?.let(Fmt::digits)) { IconButton(onClick = { delete = true }) { Icon(Icons.Filled.DeleteOutline, "حذف", tint = MaterialTheme.colorScheme.error) } }
         }
         item {
             val col = if (c.debt > 0) MaterialTheme.extra.warn else MaterialTheme.extra.profit
@@ -172,7 +162,7 @@ private fun CustomerDetail(vm: MainVm, c: CustomerDebt, cur: Currency, onBack: (
                             Text("خرید نسیه", style = MaterialTheme.typography.titleSmall)
                             Text(Jalali.dateTime(t.s.ts), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text("+" + Fmt.money(t.s.total, cur), color = MaterialTheme.extra.warn, style = MaterialTheme.typography.titleSmall)
+                        Text("+" + Fmt.money(com.mozkhan.shop.util.PayMethods.amount(t.s.payment, t.s.total, com.mozkhan.shop.util.PayMethods.CREDIT), cur), color = MaterialTheme.extra.warn, style = MaterialTheme.typography.titleSmall)
                     }
                 }
                 is PayTx -> AppCard {

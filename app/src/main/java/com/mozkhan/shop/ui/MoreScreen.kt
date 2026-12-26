@@ -43,7 +43,8 @@ fun MoreScreen(vm: MainVm, onGo: (String) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("بیشتر", style = MaterialTheme.typography.headlineSmall)
         Item("گزارش‌ها", "سود و زیان، فروش، خریدها و هزینه‌ها", Icons.Filled.QueryStats, MaterialTheme.colorScheme.primary) { onGo("reports") }
-        Item("لیست خرید", "کمبودی‌ها، لیست خودتان و ثبت خرید با به‌روزرسانی موجودی و قیمت", Icons.Filled.Checklist, MaterialTheme.extra.warn) { onGo("shopping") }
+        Item("چک‌لیست خرید", "صدور درخواست خرید از کمبودی‌ها", Icons.Filled.Checklist, MaterialTheme.extra.warn) { onGo("checklist") }
+        Item("لیست خرید", "ورود خریدهای درخواست‌شده: قیمت، موجودی، نقد، چک و ترکیبی", Icons.Filled.ShoppingCart, MaterialTheme.extra.profit) { onGo("shopping") }
         Item("کافه", "انبار مواد، دستور ساخت و قیمت تمام‌شدهٔ نوشیدنی‌ها", Icons.Filled.Coffee, MaterialTheme.extra.profit) { onGo("cafe") }
         Item("نسیه و مشتریان", if (debt > 0) "جمع بدهی: " + Fmt.money(debt, cur) else "ثبت بدهی و دریافتی مشتریان", Icons.Filled.Group, MaterialTheme.extra.warn) { onGo("credit") }
         val closes by vm.closes.collectAsState()

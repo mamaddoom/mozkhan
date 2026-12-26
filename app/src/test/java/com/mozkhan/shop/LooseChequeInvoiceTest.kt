@@ -1,5 +1,8 @@
 package com.mozkhan.shop
 
+import com.mozkhan.shop.util.Jalali
+import com.mozkhan.shop.util.PayMethods
+import kotlinx.coroutines.flow.first
 import android.app.Application
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -51,6 +54,36 @@ class LooseChequeInvoiceTest {
     private fun custom(amount: Long, name: String = "مبلغ دلخواه") = ProductWithStock(
         CUSTOM_ID, name, null, "متفرقه", Measure.PIECE, 0, amount, 0.0, false, false, 0.0, trackStock = false,
     )
+
+    // ------------------------------------------------------------------ split payment
+    @Test fun splitSaleOwesOnlyItsCreditPartAndSharesTheCash() = runBlocking {
+        repo.saveProduct(Product("p", "x", buyPrice = 1_000, sellPrice = 130_000, code = "9"), 10.0)
+        val pay = PayMethods.encode(mapOf("CASH" to 60_000L, "CARD" to 30_000L, "CREDIT" to 40_000L))
+        repo.checkout(listOf(CartLine(repo.byId("p")!!, 1.0, 130_000)), 0, pay, "c1")
+        assertEquals(40_000L, db.credit().observeCreditSums().first().single().credit)
+        assertEquals(1, db.sales().observeCreditSales("c1").first().size)
+        val day = Jalali.startOfDay(System.currentTimeMillis())
+        assertEquals(60_000L, repo.cashDay(day).cashSales)
+        for (m in listOf("CARD", "MIX", "CASH")) assertEquals(1, repo.salesPage(0, Long.MAX_VALUE, m, false, "", -1, 10).size)
+        assertEquals(0, repo.salesPage(0, Long.MAX_VALUE, "P:x", false, "", -1, 10).size)
+    }
+
+    @Test fun batchPaymentIsAllocatedExactlyOverPurchases() {
+        val parts = PayMethods.allocate(listOf(100L, 50L), mapOf("CARD" to 30L, "CASH" to 120L))
+        assertEquals(mapOf("CARD" to 30L, "CASH" to 70L), parts[0])
+        assertEquals(mapOf("CASH" to 50L), parts[1])
+        assertEquals("CASH", PayMethods.encode(mapOf("CASH" to 5L, "CARD" to 0L)))
+    }
+
+    @Test fun requestPutsItemsOnOneChecklistAndBuyingTakesThemOff() = runBlocking {
+        repo.saveProduct(Product("p", "x", buyPrice = 1_000, sellPrice = 2_000, code = "9"), 1.0)
+        repo.requestPurchase(mapOf("p" to 5.0))
+        assertTrue(repo.byId("p")!!.listTs > 0)
+        repo.restock("p", 5.0, 1_000.0, 1_000, null, null, null, "", payment = "CARD")
+        assertEquals(0.0, repo.byId("p")!!.listQty, 0.0)
+        assertEquals(6.0, repo.byId("p")!!.stock, 0.0)
+        assertEquals("CARD", db.stock().allDocs().single { it.kind == "PURCHASE" }.payment)
+    }
 
     // ------------------------------------------------------------------ loose pieces
     @Test fun looseConversionMovesStockButNoMoney() = runBlocking {

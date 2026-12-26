@@ -40,6 +40,25 @@ class FrameGrabber {
 /** Frames handed to the image recogniser / reference photos use this size (long side) so both sides compare alike. */
 private const val FRAME_MAX_SIDE = 400
 
+/** Barcode reads are spaced out to save battery; closer together for a while after a code was seen. */
+private const val SCAN_FAST_MS = 300L
+private const val SCAN_IDLE_MS = 500L
+private const val ACTIVE_MS = 10_000L
+
+/** A sensor and preview running at 30 fps is the camera's biggest drain; scanning needs far less. */
+@androidx.annotation.OptIn(androidx.camera.camera2.interop.ExperimentalCamera2Interop::class)
+private fun limitFrameRate(cam: Camera) {
+    runCatching {
+        val ranges = androidx.camera.camera2.interop.Camera2CameraInfo.from(cam.cameraInfo)
+            .getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: return
+        val best = ranges.filter { it.upper in 15..24 }.minWithOrNull(compareByDescending<android.util.Range<Int>> { it.upper }.thenBy { it.lower }) ?: return
+        androidx.camera.camera2.interop.Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(
+            androidx.camera.camera2.interop.CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(android.hardware.camera2.CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, best).build(),
+        )
+    }
+}
+
 /**
  * Live camera with barcode detection (ML Kit) and optional periodic visual frames.
  *
@@ -48,7 +67,7 @@ private const val FRAME_MAX_SIDE = 400
  *  - [torch]: flashlight; [onTorchAvailable] reports whether the phone has one
  * The camera is bound to the lifecycle so it stops when the screen is in the background.
  */
-@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
+@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class, androidx.camera.camera2.interop.ExperimentalCamera2Interop::class)
 @Composable
 fun CameraView(
     modifier: Modifier = Modifier,
@@ -87,6 +106,7 @@ fun CameraView(
         var provider: ProcessCameraProvider? = null
         var lastBarcodeTs = 0L
         var lastFrameTs = 0L
+        var lastHitTs = System.currentTimeMillis() // a code was seen recently: scan faster
         // the provider can arrive AFTER the view was removed (camera switched off quickly): never bind then,
         // otherwise the camera would keep running in the background and drain the battery
         val disposed = AtomicBoolean(false)
@@ -115,7 +135,7 @@ fun CameraView(
                             grabber.callback?.invoke(bmp)
                         } else frameCb(bmp)
                     }
-                    if (scanFlag && !disposed.get() && now - lastBarcodeTs >= 250) {
+                    if (scanFlag && !disposed.get() && now - lastBarcodeTs >= if (now - lastHitTs < ACTIVE_MS) SCAN_FAST_MS else SCAN_IDLE_MS) {
                         lastBarcodeTs = now
                         val media = proxy.image
                         if (media != null) {
@@ -125,7 +145,7 @@ fun CameraView(
                             val task = scanner.process(img)
                             task.addOnCompleteListener { runCatching { proxy.close() } }
                             handedToScanner = true
-                            task.addOnSuccessListener { list -> list.firstNotNullOfOrNull { it.rawValue }?.let { runCatching { barcodeCb(it) } } }
+                            task.addOnSuccessListener { list -> list.firstNotNullOfOrNull { it.rawValue }?.let { lastHitTs = now; runCatching { barcodeCb(it) } } }
                         }
                     }
                 } catch (_: Throwable) {
@@ -137,6 +157,7 @@ fun CameraView(
                 p.unbindAll()
                 val cam = p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                 cameraRef[0] = cam
+                limitFrameRate(cam)
                 // tap = focus there (phones with a weak auto-focus need this), and start focused on the centre where the code is held
                 fun focusAt(x: Float, y: Float) = runCatching {
                     val pt = previewView.meteringPointFactory.createPoint(x, y)

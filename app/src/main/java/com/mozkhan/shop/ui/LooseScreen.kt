@@ -35,6 +35,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +79,7 @@ fun LooseScreen(vm: MainVm, onBack: () -> Unit) {
         if (picked == null) { kotlinx.coroutines.delay(200); keyboard?.hide(); focus.clearFocus() }
     }
     var cameraOn by remember { mutableStateOf(false) }
+    LaunchedEffect(cameraOn) { if (cameraOn) { kotlinx.coroutines.delay(60_000); cameraOn = false } } // a forgotten camera drains the battery
     var hasCam by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasCam = it; if (it) cameraOn = true }
     val scans = remember { ScanDebouncer(1500) }
@@ -92,13 +94,7 @@ fun LooseScreen(vm: MainVm, onBack: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
-                    Column {
-                        Text("فروش دانه‌ای", style = MaterialTheme.typography.headlineSmall)
-                        Text("بستهٔ سیگار، پیپر و … را باز کنید و تکی بفروشید", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                ScreenHeader("فروش دانه‌ای", onBack, subtitle = "بستهٔ سیگار، پیپر و … را باز کنید و تکی بفروشید")
             }
             item {
                 AppCard(container = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)) {
@@ -109,16 +105,11 @@ fun LooseScreen(vm: MainVm, onBack: () -> Unit) {
                 }
             }
             item {
-                AppField(
-                    query, { query = it }, "جستجوی بسته: نام، بارکد یا تگ", Modifier.fillMaxWidth(),
-                    leading = { Icon(Icons.Filled.Search, null) },
-                    trailing = {
-                        if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "پاک کردن") }
-                        else IconButton({ if (hasCam) cameraOn = !cameraOn else permLauncher.launch(Manifest.permission.CAMERA) }) {
+                SearchField(query, { query = it }, "جستجوی بسته: نام، بارکد یا تگ", Modifier.fillMaxWidth()) {
+                    IconButton({ if (hasCam) cameraOn = !cameraOn else permLauncher.launch(Manifest.permission.CAMERA) }) {
                             Icon(Icons.Filled.QrCodeScanner, "اسکن بارکد", tint = if (cameraOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                    },
-                )
+                }
             }
             if (cameraOn && hasCam && picked == null) item {
                 Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(24.dp)).background(Color.Black)) {

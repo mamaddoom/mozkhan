@@ -88,10 +88,7 @@ fun CafeScreen(vm: MainVm, onBack: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
-                Text("کافه", style = MaterialTheme.typography.headlineSmall)
-            }
+            ScreenHeader("کافه", onBack, Modifier.padding(start = 4.dp, end = 16.dp, top = 8.dp))
             Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(tab == 0, { tab = 0 }, label = { Text("انبار کافه") }, leadingIcon = { Icon(Icons.Filled.Kitchen, null, Modifier.padding(2.dp)) })
                 FilterChip(tab == 1, { tab = 1 }, label = { Text("منو و دستور ساخت") }, leadingIcon = { Icon(Icons.Filled.Coffee, null, Modifier.padding(2.dp)) })
@@ -168,8 +165,8 @@ fun CafeScreen(vm: MainVm, onBack: () -> Unit) {
     ingredientDialog?.let { (item, _) -> IngredientDialog(vm, item, cur) { ingredientDialog = null } }
     bulk?.let { p -> BulkSaleDialog(vm, p, cur) { bulk = null } }
     restock?.let { p ->
-        RestockDialog(p, cur, askSell = false, cheques = vm.cheques.collectAsState().value, onDismiss = { restock = null }) { qty, unitCost, newBuy, _, _, _, supplier, pay ->
-            vm.restock(p.id, qty, unitCost, newBuy, null, null, null, supplier, pay?.existingId, pay?.newCheque)
+        RestockDialog(p, cur, askSell = false, cheques = vm.cheques.collectAsState().value, methods = vm.prefs.payMethods.collectAsState().value, onDismiss = { restock = null }) { qty, unitCost, newBuy, _, _, _, supplier, pay ->
+            vm.restock(p.id, qty, unitCost, newBuy, null, null, null, supplier, pay?.existingId, pay?.newCheque, pay?.payment.orEmpty())
         }
     }
 }

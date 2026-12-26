@@ -235,9 +235,10 @@ fun AppRoot(vm: MainVm, activity: Activity) {
                 ProductsScreen(vm, onEdit = { id -> if (salesOnly) deny() else nav.navigate(editRoute(id = id)) }, onNew = { if (salesOnly) deny() else nav.navigate(editRoute()) }, canManage = !salesOnly)
             }
             composable("reports") { ReportsScreen(vm) }
-            composable("more") { MoreScreen(vm, onGo = { r -> if (salesOnly && (r == "cafe" || r == "exits" || r == "cheques" || r == "buy" || r == "loose" || r == "shopping")) deny() else if (r == "reports") nav.goTab(r) else nav.navigate(r) { launchSingleTop = true } }) }
+            composable("more") { MoreScreen(vm, onGo = { r -> if (salesOnly && (r == "cafe" || r == "exits" || r == "cheques" || r == "buy" || r == "loose" || r == "shopping" || r == "checklist")) deny() else if (r == "reports") nav.goTab(r) else nav.navigate(r) { launchSingleTop = true } }) }
             composable("settings") { SettingsScreen(vm, activity, onBack = { nav.popBackStack() }) }
-            composable("shopping") { ShoppingScreen(vm, onBack = { nav.popBackStack() }) }
+            composable("shopping") { ShoppingScreen(vm, onBack = { nav.popBackStack() }, onNewRequest = { nav.navigate("checklist") { launchSingleTop = true } }) }
+            composable("checklist") { ChecklistScreen(vm, onBack = { nav.popBackStack() }, onOpenList = { nav.navigate("shopping") { launchSingleTop = true } }) }
             composable("credit") { CreditScreen(vm, onBack = { nav.popBackStack() }) }
             composable("inventory") { InventoryScreen(vm, onBack = { nav.popBackStack() }, onEdit = { if (salesOnly) deny() else nav.navigate(editRoute(id = it)) }) }
             composable("exits") { ExitScreen(vm, onBack = { nav.popBackStack() }) }

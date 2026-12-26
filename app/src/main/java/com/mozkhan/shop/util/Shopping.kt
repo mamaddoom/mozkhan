@@ -7,7 +7,7 @@ import com.mozkhan.shop.ui.ShopDraft
 object Shopping {
     data class Line(
         val qtyBase: Double, val unitCost: Double, val price: Long,
-        val newBuy: Long, val newSell: Long?, val newBoxBuy: Long?,
+        val newBuy: Long, val newSell: Long?, val newBoxBuy: Long?, val newBoxSell: Long? = null,
     ) {
         val total: Long get() = Math.round(qtyBase * unitCost)
         val valid: Boolean get() = qtyBase > 0 && price > 0
@@ -43,6 +43,7 @@ object Shopping {
             newBuy = if (boxed) Math.round(price.toDouble() / p.boxSize) else price,
             newSell = if (p.sellable) d.sell ?: p.sellPrice else null,
             newBoxBuy = if (boxed) price else null,
+            newBoxSell = if (p.hasBox && p.sellable) d.boxSell ?: p.boxSellPrice else null,
         )
     }
 

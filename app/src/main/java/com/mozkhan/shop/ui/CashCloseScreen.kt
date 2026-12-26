@@ -72,13 +72,7 @@ fun CashCloseScreen(vm: MainVm, onBack: () -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
-                Column(Modifier.weight(1f)) {
-                    Text("بستن صندوق", style = MaterialTheme.typography.headlineSmall)
-                    Text("پول نقد داخل صندوق را بشمارید و با حساب برنامه مقایسه کنید", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+            ScreenHeader("بستن صندوق", onBack, subtitle = "پول نقد داخل صندوق را بشمارید و با حساب برنامه مقایسه کنید")
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

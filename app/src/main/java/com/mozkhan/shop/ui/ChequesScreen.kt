@@ -86,14 +86,7 @@ fun ChequesScreen(vm: MainVm, onBack: () -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
-                Column(Modifier.weight(1f)) {
-                    Text("چک‌ها", style = MaterialTheme.typography.headlineSmall)
-                    Text("چک‌هایی که برای خرید داده‌اید و تاریخ سررسیدشان", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, "چک جدید") }
-            }
+            ScreenHeader("چک‌ها", onBack, subtitle = "چک‌هایی که برای خرید داده‌اید و تاریخ سررسیدشان") { IconButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, "چک جدید") } }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -238,7 +231,7 @@ private fun PickPurchasesDialog(vm: MainVm, c: Cheque, rows: List<PurchaseRow>, 
                     "مبلغ چک " + Fmt.money(c.amount, cur) + " • خریدهای وصل‌شده " + Fmt.money(linked, cur),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                AppField(query, { query = it }, "جستجو (کالا یا فروشنده)", Modifier.fillMaxWidth())
+                AppField(query, { query = it }, "جستجو (کالا یا فروشنده)", Modifier.fillMaxWidth(), trailing = { ScanNameButton(vm) { query = it } })
                 if (shown.isEmpty()) Text("خریدی برای افزودن نیست.", style = MaterialTheme.typography.bodySmall)
                 shown.forEach { r ->
                     val on = r.docId in picked

@@ -12,6 +12,7 @@ import com.mozkhan.shop.data.MIGRATION_7_8
 import com.mozkhan.shop.data.MIGRATION_8_9
 import com.mozkhan.shop.data.MIGRATION_9_10
 import com.mozkhan.shop.data.MIGRATION_10_11
+import com.mozkhan.shop.data.MIGRATION_11_12
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -189,9 +190,18 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate11To12_oldRowsHaveNoSplitAndNoRequest() {
+        val db = helper.createDatabase("mig1112.db", 11)
+        db.execSQL("INSERT INTO stock_docs (id,ts,kind,note,cost,voided,updatedAt,counted,chequeId,priceBasis) VALUES ('d1',10,'PURCHASE','x',5000,0,10,0,NULL,'BUY')")
+        db.close()
+        val m = helper.runMigrationsAndValidate("mig1112.db", 12, true, MIGRATION_11_12)
+        m.query("SELECT payment FROM stock_docs").use { c -> c.moveToFirst(); assertEquals("", c.getString(0)) }
+    }
+
+    @Test
     fun versionConstantMatchesDatabase() {
         // AppDb.VERSION drives the pre-migration safety copy: it must follow the @Database version
-        assertEquals(11, AppDb.VERSION)
+        assertEquals(12, AppDb.VERSION)
     }
 
     @Test

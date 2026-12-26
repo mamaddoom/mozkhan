@@ -22,7 +22,7 @@ class Converters {
 private const val STOCK_SELECT = """
     SELECT p.id, p.name, p.barcode, p.category, p.unit, p.buyPrice, p.sellPrice, p.minStock, (p.fingerprints != '') AS hasPrints, p.favorite,
            COALESCE((SELECT SUM(m.qty) FROM stock_moves m WHERE m.productId = p.id), 0.0) AS stock,
-           p.boxBarcode, p.boxSize, p.boxBuyPrice, p.boxSellPrice, p.trackStock, p.code, p.kind, p.tags, p.listQty, p.buyQty
+           p.boxBarcode, p.boxSize, p.boxBuyPrice, p.boxSellPrice, p.trackStock, p.code, p.kind, p.tags, p.listQty, p.buyQty, p.listTs
     FROM products p WHERE p.deleted = 0
 """
 
@@ -178,14 +178,14 @@ interface SaleDao {
     )
     fun observeItemRows(from: Long, to: Long): Flow<List<ItemRow>>
 
-    @Query("SELECT * FROM sales WHERE customerId = :id AND payment = 'CREDIT' ORDER BY ts DESC")
+    @Query("SELECT * FROM sales WHERE customerId = :id AND (payment = 'CREDIT' OR instr(payment, ';CREDIT=') > 0) ORDER BY ts DESC")
     fun observeCreditSales(id: String): Flow<List<Sale>>
 
     // ---- the invoices tab: filtered, newest first, loaded page by page (the same filter feeds the list, its count and its totals)
     /** [pay] '' = every method; [withVoided] 1 = cancelled invoices too; [q] '' = no text filter (note, seller, goods names); [amount] -1 = none */
     @Query(
         """SELECT s.* FROM sales s WHERE s.ts BETWEEN :from AND :to
-           AND (:pay = '' OR s.payment = :pay) AND (:withVoided = 1 OR s.voided = 0)
+           AND (:pay = '' OR s.payment = :pay OR instr(s.payment, ';' || :pay || '=') > 0 OR (:pay = 'MIX' AND s.payment LIKE 'MIX:%')) AND (:withVoided = 1 OR s.voided = 0)
            AND (:q = '' OR s.note LIKE '%' || :q || '%' OR s.deviceName LIKE '%' || :q || '%' OR s.total = :amount
                 OR EXISTS (SELECT 1 FROM sale_items i WHERE i.saleId = s.id AND i.name LIKE '%' || :q || '%'))
            ORDER BY s.ts DESC LIMIT :limit"""
@@ -197,7 +197,7 @@ interface SaleDao {
         """SELECT COUNT(*) AS count, COALESCE(SUM(CASE WHEN s.voided = 0 THEN s.total ELSE 0 END),0) AS revenue,
                   COALESCE(SUM(CASE WHEN s.voided = 0 THEN s.cost ELSE 0 END),0) AS cost
            FROM sales s WHERE s.ts BETWEEN :from AND :to
-           AND (:pay = '' OR s.payment = :pay) AND (:withVoided = 1 OR s.voided = 0)
+           AND (:pay = '' OR s.payment = :pay OR instr(s.payment, ';' || :pay || '=') > 0 OR (:pay = 'MIX' AND s.payment LIKE 'MIX:%')) AND (:withVoided = 1 OR s.voided = 0)
            AND (:q = '' OR s.note LIKE '%' || :q || '%' OR s.deviceName LIKE '%' || :q || '%' OR s.total = :amount
                 OR EXISTS (SELECT 1 FROM sale_items i WHERE i.saleId = s.id AND i.name LIKE '%' || :q || '%'))"""
     )
@@ -240,8 +240,8 @@ interface CreditDao {
     @Query("SELECT * FROM customers WHERE id IN (:ids)") suspend fun customersIn(ids: List<String>): List<Customer>
 
     @Query(
-        """SELECT customerId AS customerId, COALESCE(SUM(total),0) AS credit, MAX(ts) AS last FROM sales
-           WHERE payment = 'CREDIT' AND voided = 0 AND customerId IS NOT NULL GROUP BY customerId"""
+        """SELECT customerId AS customerId, COALESCE(SUM(CASE WHEN payment = 'CREDIT' THEN total ELSE CAST(substr(payment, instr(payment, ';CREDIT=') + 8) AS INTEGER) END),0) AS credit, MAX(ts) AS last FROM sales
+           WHERE (payment = 'CREDIT' OR instr(payment, ';CREDIT=') > 0) AND voided = 0 AND customerId IS NOT NULL GROUP BY customerId"""
     )
     fun observeCreditSums(): Flow<List<CreditSum>>
 
@@ -338,7 +338,7 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         Product::class, StockMove::class, StockDoc::class, Sale::class, SaleItem::class,
         Expense::class, Customer::class, CreditPayment::class, RecipeItem::class, OutboxRow::class, Cheque::class, CashClose::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -355,12 +355,12 @@ abstract class AppDb : RoomDatabase() {
 
     companion object {
         /** must always equal the @Database version above (drives the pre-migration backup copy in ShopApp) */
-        const val VERSION = 11
+        const val VERSION = 12
 
         fun create(ctx: Context): AppDb =
             Room.databaseBuilder(ctx, AppDb::class.java, "shop.db")
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                 // Only the throw-away v1 test database may ever be dropped. Never allow this for v2 or later.
                 .fallbackToDestructiveMigrationFrom(1)
                 .build()
@@ -456,5 +456,13 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.addColumn("products", "listQty", "REAL NOT NULL DEFAULT 0")
         db.addColumn("products", "buyQty", "REAL NOT NULL DEFAULT 0")
+    }
+}
+
+/** v11 -> v12: purchase requests (when an item was put on the list) and split payment of purchases */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.addColumn("products", "listTs", "INTEGER NOT NULL DEFAULT 0")
+        db.addColumn("stock_docs", "payment", "TEXT NOT NULL DEFAULT ''")
     }
 }

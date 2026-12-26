@@ -43,7 +43,7 @@ class Prefs(ctx: Context) {
         set(v) { sp.edit().putBoolean("auto_add", v).apply(); _autoAdd.value = v }
 
     /** Camera turns itself off after this many seconds without activity (battery). 0 = never. */
-    private val _idle = MutableStateFlow(sp.getInt("camera_idle", 60))
+    private val _idle = MutableStateFlow(sp.getInt("camera_idle", 30))
     val cameraIdle: StateFlow<Int> = _idle.asStateFlow()
     fun setCameraIdle(v: Int) { sp.edit().putInt("camera_idle", v).apply(); _idle.value = v }
 

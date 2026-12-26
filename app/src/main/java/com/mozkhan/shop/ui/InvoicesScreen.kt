@@ -80,11 +80,7 @@ fun InvoicesScreen(vm: MainVm) {
             }
         }
         item {
-            AppField(
-                text, { text = it }, "جستجو: کالا، مبلغ، فروشنده", Modifier.fillMaxWidth(),
-                leading = { Icon(Icons.Filled.Search, null) },
-                trailing = { if (text.isNotEmpty()) IconButton({ text = "" }) { Icon(Icons.Filled.Close, "پاک کردن") } },
-            )
+            SearchField(text, { text = it }, "جستجو: کالا، مبلغ، فروشنده", Modifier.fillMaxWidth()) { ScanNameButton(vm) { text = it } }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

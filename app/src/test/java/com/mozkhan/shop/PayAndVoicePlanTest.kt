@@ -23,7 +23,7 @@ class PayAndVoicePlanTest {
     @Test fun payMethodsRoundTripAndKeepBuiltIns() {
         val back = PayMethods.fromJson(PayMethods.toJson(methods.drop(1))) // CASH missing on purpose
         assertTrue(back.any { it.id == PayMethods.CASH && it.enabled })
-        assertEquals(6, back.size)
+        assertEquals(7, back.size) // with the built-in split method
         assertEquals("دستگاه ۲", PayMethods.label("P:دستگاه ۲"))
         assertEquals("نسیه", PayMethods.label("CREDIT"))
         assertEquals(PayMethods.defaults, PayMethods.fromJson("not json"))

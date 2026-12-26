@@ -277,6 +277,7 @@ fun CheckoutSheet(
     var sent by remember { mutableStateOf(false) }
     var pct by remember { mutableStateOf("") }
     var customerId by remember { mutableStateOf<String?>(null) }
+    val split = remember { androidx.compose.runtime.mutableStateMapOf<String, Long>() }
     var newCustomer by remember { mutableStateOf(false) }
     val total = (subtotal - discount).coerceAtLeast(0)
     val profit = total - cost
@@ -297,7 +298,12 @@ fun CheckoutSheet(
                 FilterChip(selected = pay == m.id, onClick = { pay = m.id }, label = { Text(m.name) })
             }
         }
-        if (pay == "CREDIT") {
+        val mix = pay == com.mozkhan.shop.util.PayMethods.MIX
+        val splitMethods = shownMethods.filter { it.id != com.mozkhan.shop.util.PayMethods.MIX }
+        if (mix) SplitFields(splitMethods, split, total, cur)
+        val onCredit = pay == "CREDIT" || (mix && (split["CREDIT"] ?: 0) > 0)
+        val splitOk = !mix || (splitMethods.sumOf { split[it.id] ?: 0 } == total && splitMethods.all { (split[it.id] ?: 0) >= 0 })
+        if (onCredit) {
             Text("مشتری (بدهکار):", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { FilterChip(false, { newCustomer = true }, label = { Text("+ مشتری جدید") }) }
@@ -310,10 +316,15 @@ fun CheckoutSheet(
             Text(Fmt.money(total, cur), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
         }
         Button(
-            onClick = { if (!sent) { sent = true; onConfirm(pay, customerId) } },
-            enabled = !busy && !sent && (pay != "CREDIT" || customerId != null),
+            onClick = {
+                if (!sent) {
+                    sent = true
+                    onConfirm(if (mix) com.mozkhan.shop.util.PayMethods.encode(splitMethods.associate { it.id to (split[it.id] ?: 0) }) else pay, customerId)
+                }
+            },
+            enabled = !busy && !sent && splitOk && (!onCredit || customerId != null),
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(14.dp),
-        ) { Text(if (pay == "CREDIT" && customerId == null) "ابتدا مشتری را انتخاب کنید" else "تأیید و ثبت فروش", style = MaterialTheme.typography.titleSmall) }
+        ) { Text(if (onCredit && customerId == null) "ابتدا مشتری را انتخاب کنید" else "تأیید و ثبت فروش", style = MaterialTheme.typography.titleSmall) }
     }
     if (newCustomer) CustomerDialog({ newCustomer = false }) { n, ph -> onAddCustomer(n, ph) { customerId = it.id } }
 }

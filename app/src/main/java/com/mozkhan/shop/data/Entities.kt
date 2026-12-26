@@ -73,6 +73,8 @@ data class Product(
     @ColumnInfo(defaultValue = "0") val listQty: Double = 0.0,
     /** default purchase quantity in base units; 0 = not defined */
     @ColumnInfo(defaultValue = "0") val buyQty: Double = 0.0,
+    /** when the purchase request that put it on the list was issued (groups the checklists) */
+    @ColumnInfo(defaultValue = "0") val listTs: Long = 0,
 )
 
 /**
@@ -113,6 +115,8 @@ data class StockDoc(
     val chequeId: String? = null,
     /** exits counted as a loss: the value is taken at BUY price, SELL price, or a MANUAL amount (stored in [cost]) */
     @ColumnInfo(defaultValue = "BUY") val priceBasis: String = "BUY",
+    /** purchases: how it was paid when not simply cash / by [chequeId] ("CARD", "MIX:;CASH=..;CHEQUE=..") */
+    @ColumnInfo(defaultValue = "") val payment: String = "",
 )
 
 @Entity(tableName = "sales",indices = [Index("ts"), Index("customerId")])
@@ -228,6 +232,7 @@ data class ProductWithStock(
     val tags: String = "",
     val listQty: Double = 0.0,
     val buyQty: Double = 0.0,
+    val listTs: Long = 0,
 ) {
     val tagList: List<String> get() = com.mozkhan.shop.util.Tags.parse(tags)
     /** cafe raw material that is ALSO sold by weight at the register: one shared stock */

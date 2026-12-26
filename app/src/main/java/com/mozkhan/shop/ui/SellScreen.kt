@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCartCheckout
@@ -115,6 +116,7 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var shareSale by remember { mutableStateOf<com.mozkhan.shop.data.Sale?>(null) }
     val scope = rememberCoroutineScope()
+    val sellList = androidx.compose.foundation.lazy.rememberLazyListState()
     // recomposes the overlay text when the image model finishes loading (or fails)
     val modelVer by com.mozkhan.shop.ml.ImageFingerprint.changes.collectAsState()
 
@@ -154,18 +156,19 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(190.dp)
                             .clip(RoundedCornerShape(24.dp)).background(Color.Black),
                     ) {
-                        if (hasCam) {
+                        // a sheet covers the camera: release it instead of filming behind the sheet
+                        if (hasCam && !showCheckout && !showVoice && !showCustom) {
                             CameraView(
                                 Modifier.fillMaxSize(),
-                                scanBarcodes = pending == null && !showVoice,
-                                frameIntervalMs = if (visualOn && hasPrints && pending == null && !showVoice) 900 else 0,
+                                scanBarcodes = pending == null,
+                                frameIntervalMs = if (visualOn && hasPrints && pending == null) 1200 else 0,
                                 torch = torch,
                                 onBarcode = vm::onBarcode,
                                 onFrame = vm::onFrame,
                                 onTorchAvailable = { hasFlash = it },
                             )
                             ScanFrame(visualOn && hasPrints)
-                        } else {
+                        } else if (!hasCam) {
                             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("برای اسکن، دسترسی دوربین لازم است", color = Color.White, style = MaterialTheme.typography.bodyMedium)
                                 TextButton(onClick = { permLauncher.launch(Manifest.permission.CAMERA) }) { Text("اجازهٔ دوربین") }
@@ -227,7 +230,7 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
 
             // ------------------------------------------------------------- list area
             LazyColumn(
-                Modifier.weight(1f),
+                state = sellList, modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -241,7 +244,15 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
                     item(key = "search") {
                         AppField(query, { query = it; vm.touch() }, "جستجوی کالا (نام، بارکد یا تگ)", Modifier.fillMaxWidth(),
                             leading = { Icon(Icons.Filled.Search, null) },
-                            trailing = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "پاک کردن") } else IconButton({ showVoice = true; vm.touch() }) { Icon(Icons.Filled.Mic, "دستیار صوتی", tint = MaterialTheme.colorScheme.primary) } })
+                            trailing = { Row {
+                                if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "پاک کردن") } else IconButton({ showVoice = true; vm.touch() }) { Icon(Icons.Filled.Mic, "دستیار صوتی", tint = MaterialTheme.colorScheme.primary) }
+                                IconButton({
+                                    keyboard?.hide(); focus.clearFocus(); runCatching { rootFocus.requestFocus() }
+                                    query = ""; cameraOn = true; idleOff = false; vm.touch()
+                                    if (!hasCam) permLauncher.launch(Manifest.permission.CAMERA)
+                                    scope.launch { sellList.animateScrollToItem(0) }
+                                }) { Icon(Icons.Filled.PhotoCamera, "اسکن با دوربین", tint = MaterialTheme.colorScheme.primary) }
+                            } })
                     }
                     val q = Fmt.normalize(query).trim()
                     if (q.isNotEmpty()) {

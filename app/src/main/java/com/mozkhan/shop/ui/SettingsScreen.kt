@@ -109,10 +109,7 @@ fun SettingsScreen(vm: MainVm, activity: Activity, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
-            Text("تنظیمات", style = MaterialTheme.typography.headlineSmall)
-        }
+        ScreenHeader("تنظیمات", onBack)
 
         Group("نام این گوشی (فروشنده)") {
             var devName by remember { mutableStateOf(prefs.deviceName) }

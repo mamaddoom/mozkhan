@@ -62,6 +62,7 @@ data class PurchaseRow(
     val supplier: String, val estimated: Boolean,
     /** the cheque this purchase was paid with (null = cash) */
     val chequeId: String? = null,
+    val payment: String = "",
 )
 
 /** Purchase lines (one per PURCHASE move of a live document), newest first. [cat] = only products of that category. */
@@ -73,7 +74,7 @@ fun buildPurchaseRows(
     val est = m.unitCost <= 0.0
     val cost = Math.round(m.qty * (if (est) p.baseCost else m.unitCost))
     val d = docMap[m.refId]
-    PurchaseRow(m.refId ?: m.id, m.ts, p.name, m.qty, p.unit, cost, d?.note.orEmpty(), est, d?.chequeId)
+    PurchaseRow(m.refId ?: m.id, m.ts, p.name, m.qty, p.unit, cost, d?.note.orEmpty(), est, d?.chequeId, d?.payment.orEmpty())
 }.sortedByDescending { it.ts }
 
 /** What the invoices tab asks for. [range] 0 = today, 1 = last 7 days, 2 = this month, 3 = all time. */
@@ -384,16 +385,36 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     fun favorite(id: String, v: Boolean) = launch { repo.toggleFavorite(id, v) }
 
     fun setListQty(id: String, qty: Double) = launch { repo.setListQty(id, qty) }
+    fun requestPurchase(items: Map<String, Double>) = launch { repo.requestPurchase(items); fb.success() }
+
+    /** records several bought items paid together: [pay] is split over them; a new cheque is created once */
+    fun recordPurchases(lines: List<Pair<String, com.mozkhan.shop.util.Shopping.Line>>, supplier: String, pay: ChequeChoice?) = launch {
+        val parts = if (pay == null || pay.parts.isEmpty()) null else com.mozkhan.shop.util.PayMethods.allocate(lines.map { it.second.total }, pay.parts)
+        var newCheque = pay?.newCheque
+        var chequeId = pay?.existingId
+        lines.forEachIndexed { i, (id, l) ->
+            val mine = parts?.get(i)
+            val byCheque = if (mine == null) chequeId != null || newCheque != null else (mine[com.mozkhan.shop.util.PayMethods.CHEQUE] ?: 0) > 0
+            repo.restock(id, l.qtyBase, l.unitCost, l.newBuy, l.newSell, l.newBoxBuy, l.newBoxSell, supplier,
+                if (byCheque) chequeId else null, if (byCheque) newCheque else null, mine?.let { paymentOfPurchase(it) }.orEmpty())
+            if (byCheque) newCheque?.let { chequeId = it.id; newCheque = null }
+        }
+        fb.success()
+    }
+
     fun setBulkSale(id: String, pricePerKilo: Long) = launch { repo.setBulkSale(id, pricePerKilo); fb.success() }
+
+    /** ticked on the purchase checklist, not yet issued: product id -> quantity in base units */
+    val checklist = androidx.compose.runtime.mutableStateMapOf<String, Double>()
 
     /** what was typed on the shopping list and not yet recorded (survives leaving the screen) */
     val shopDrafts = androidx.compose.runtime.mutableStateMapOf<String, ShopDraft>()
 
     fun restock(
         productId: String, qty: Double, unitCost: Double, newBuy: Long, newSell: Long?, newBoxBuy: Long?, newBoxSell: Long?,
-        supplier: String, chequeId: String? = null, newCheque: com.mozkhan.shop.data.Cheque? = null, onDone: () -> Unit = {},
+        supplier: String, chequeId: String? = null, newCheque: com.mozkhan.shop.data.Cheque? = null, payment: String = "", onDone: () -> Unit = {},
     ) = launch {
-        repo.restock(productId, qty, unitCost, newBuy, newSell, newBoxBuy, newBoxSell, supplier, chequeId, newCheque)
+        repo.restock(productId, qty, unitCost, newBuy, newSell, newBoxBuy, newBoxSell, supplier, chequeId, newCheque, payment)
         fb.success(); onDone()
     }
 
@@ -565,7 +586,7 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     }
 
     val report: StateFlow<ReportData> = combine(base, extras) { b, x ->
-        val cash = b.sales.filter { !it.voided && it.payment != "CREDIT" }.sumOf { it.total }
+        val cash = b.sales.filter { !it.voided }.sumOf { it.total - com.mozkhan.shop.util.PayMethods.amount(it.payment, it.total, com.mozkhan.shop.util.PayMethods.CREDIT) }
         b.copy(
             purchases = x.purchases, purchasesEstimated = x.estimated, purchaseRows = x.rows,
             exitCost = if (b.category == null && b.dept == null) x.exitCost else 0,
@@ -706,4 +727,10 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     fun deleteExpense(e: Expense) = launch { repo.deleteExpense(e) }
 
     fun money(v: Long) = Fmt.money(v, currency.value)
+}
+
+/** what is stored on a purchase document: plain cash and plain cheque need nothing (that is the old form) */
+fun paymentOfPurchase(parts: Map<String, Long>): String {
+    val p = com.mozkhan.shop.util.PayMethods.encode(parts)
+    return if (p == com.mozkhan.shop.util.PayMethods.CASH || p == com.mozkhan.shop.util.PayMethods.CHEQUE) "" else p
 }

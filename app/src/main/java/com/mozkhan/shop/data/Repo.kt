@@ -13,6 +13,7 @@ import com.mozkhan.shop.sync.CloudSync.Companion.PAYMENTS
 import com.mozkhan.shop.sync.CloudSync.Companion.PRODUCTS
 import com.mozkhan.shop.sync.CloudSync.Companion.RECIPES
 import com.mozkhan.shop.sync.CloudSync.Companion.SALES
+import com.mozkhan.shop.util.PayMethods
 import com.mozkhan.shop.util.Fmt
 import com.mozkhan.shop.util.Prefs
 import kotlinx.coroutines.Dispatchers
@@ -240,7 +241,13 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
     }
 
     /** shopping list: [qty] in base units, 0 removes the item */
-    suspend fun setListQty(productId: String, qty: Double) = editProduct(productId) { it.copy(listQty = qty.coerceAtLeast(0.0)) }
+    suspend fun setListQty(productId: String, qty: Double) = editProduct(productId) { it.copy(listQty = qty.coerceAtLeast(0.0), listTs = if (qty > 0) it.listTs else 0) }
+
+    /** issues one purchase request: product id -> quantity in base units */
+    suspend fun requestPurchase(items: Map<String, Double>) {
+        val now = System.currentTimeMillis()
+        db.withTransaction { items.filterValues { it > 0 }.forEach { (id, qty) -> editProduct(id) { it.copy(listQty = qty, listTs = now) } } }
+    }
 
     /** sells a cafe raw material by weight ([pricePerKilo] > 0) or takes it off the register; the stock row is the same */
     suspend fun setBulkSale(productId: String, pricePerKilo: Long) = editProduct(productId) {
@@ -274,7 +281,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
     suspend fun restock(
         productId: String, qty: Double, unitCost: Double,
         newBuyPrice: Long, newSellPrice: Long?, newBoxBuy: Long?, newBoxSell: Long?, supplier: String,
-        chequeId: String? = null, newCheque: Cheque? = null,
+        chequeId: String? = null, newCheque: Cheque? = null, payment: String = "",
     ): StockDoc {
         require(qty > 0) { "مقدار خرید باید بیشتر از صفر باشد" }
         val now = System.currentTimeMillis()
@@ -285,9 +292,10 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
             boxBuyPrice = newBoxBuy ?: old.boxBuyPrice,
             boxSellPrice = newBoxSell ?: old.boxSellPrice,
             listQty = 0.0,
+            listTs = 0,
             updatedAt = now,
         )
-        val doc = StockDoc(newId(), now, "PURCHASE", supplier.trim(), Math.round(qty * unitCost), updatedAt = now, chequeId = newCheque?.id ?: chequeId)
+        val doc = StockDoc(newId(), now, "PURCHASE", supplier.trim(), Math.round(qty * unitCost), updatedAt = now, chequeId = newCheque?.id ?: chequeId, payment = payment)
         val move = StockMove(newId(), productId, qty, "PURCHASE", doc.id, now, unitCost)
         db.withTransaction {
             db.products().upsert(updated)
@@ -323,7 +331,11 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
             val now = System.currentTimeMillis()
             val changed = docIds.distinct().chunked(500).flatMap { db.stock().docsIn(it) }
                 .filter { it.kind == "PURCHASE" && !it.voided && it.chequeId != chequeId }
-                .map { it.copy(chequeId = chequeId, updatedAt = maxOf(now, it.updatedAt + 1)) }
+                .map {
+                    // a split payment keeps its parts only while its cheque part still has a cheque
+                    val keep = chequeId != null && PayMethods.amount(it.payment, 0, PayMethods.CHEQUE) > 0
+                    it.copy(chequeId = chequeId, payment = if (keep) it.payment else "", updatedAt = maxOf(now, it.updatedAt + 1))
+                }
             if (changed.isNotEmpty()) {
                 db.stock().insertDocs(changed)
                 sync.enqueue(DOCS, changed.map { it.id })
@@ -399,7 +411,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         val sales = db.sales().observeSales(day, to).first()
         val received = db.credit().observePaidInRange(day, to).first()
         val expenses = db.expenses().observeSum(day, to).first()
-        return CashDay(sales.filter { !it.voided && it.payment == "CASH" }.sumOf { it.total }, received, expenses)
+        return CashDay(sales.filter { !it.voided }.sumOf { PayMethods.amount(it.payment, it.total, PayMethods.CASH) }, received, expenses)
     }
 
     suspend fun saveClose(c: CashClose) {
@@ -430,7 +442,8 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
     // ------------------------------------------------------------ selling
     suspend fun checkout(lines: List<CartLine>, discount: Long, payment: String, customerId: String? = null, note: String = ""): Sale {
         require(lines.isNotEmpty()) { "سبد خالی است" }
-        require(payment != "CREDIT" || customerId != null) { "برای فروش نسیه مشتری را انتخاب کنید" }
+        val credit = PayMethods.amount(payment, 1, PayMethods.CREDIT) > 0
+        require(!credit || customerId != null) { "برای فروش نسیه مشتری را انتخاب کنید" }
         val now = System.currentTimeMillis()
         val id = newId()
 
@@ -459,7 +472,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         val disc = discount.coerceIn(0, subtotal)
         val sale = Sale(
             id, now, subtotal, disc, subtotal - disc, items.sumOf { it.lineCost }, payment, note,
-            false, now, if (payment == "CREDIT") customerId else null, prefs.deviceName,
+            false, now, if (credit) customerId else null, prefs.deviceName,
         )
         val moves = ArrayList<StockMove>()
         lines.forEachIndexed { i, l ->
@@ -637,7 +650,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
                     .put("favorite", it.favorite).put("deleted", it.deleted).put("updatedAt", it.updatedAt)
                     .put("boxBarcode", it.boxBarcode ?: JSONObject.NULL).put("boxSize", it.boxSize)
                     .put("boxBuyPrice", it.boxBuyPrice).put("boxSellPrice", it.boxSellPrice).put("trackStock", it.trackStock)
-                    .put("code", it.code).put("kind", it.kind).put("tags", it.tags).put("listQty", it.listQty).put("buyQty", it.buyQty))
+                    .put("code", it.code).put("kind", it.kind).put("tags", it.tags).put("listQty", it.listQty).put("buyQty", it.buyQty).put("listTs", it.listTs))
             }
         })
         o.put("moves", JSONArray().apply {
@@ -649,7 +662,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         o.put("docs", JSONArray().apply {
             db.stock().allDocs().forEach {
                 put(JSONObject().put("id", it.id).put("ts", it.ts).put("kind", it.kind).put("note", it.note).put("cost", it.cost)
-                    .put("voided", it.voided).put("updatedAt", it.updatedAt).put("counted", it.counted).put("chequeId", it.chequeId ?: JSONObject.NULL).put("priceBasis", it.priceBasis))
+                    .put("voided", it.voided).put("updatedAt", it.updatedAt).put("counted", it.counted).put("chequeId", it.chequeId ?: JSONObject.NULL).put("priceBasis", it.priceBasis).put("payment", it.payment))
             }
         })
         o.put("sales", JSONArray().apply {
@@ -779,13 +792,13 @@ object BackupParser {
                 it.optLong("buyPrice"), it.optLong("sellPrice"), it.optDouble("minStock", 0.0),
                 it.optString("fingerprints", ""), it.optBoolean("favorite"), it.optBoolean("deleted"), it.pos("updatedAt") ?: exported,
                 it.str("boxBarcode"), it.optInt("boxSize", 0), it.optLong("boxBuyPrice", 0), it.optLong("boxSellPrice", 0),
-                it.optBoolean("trackStock", true), it.optString("code", ""), it.optString("kind", KIND_GOODS), it.optString("tags", ""), it.optDouble("listQty", 0.0), it.optDouble("buyQty", 0.0))
+                it.optBoolean("trackStock", true), it.optString("code", ""), it.optString("kind", KIND_GOODS), it.optString("tags", ""), it.optDouble("listQty", 0.0), it.optDouble("buyQty", 0.0), it.optLong("listTs", 0))
         }
         val moves = arr("moves").map {
             StockMove(it.getString("id"), it.getString("productId"), it.getDouble("qty"), it.getString("reason"), it.str("refId"), it.ts(), it.optDouble("unitCost", 0.0))
         }
         val docs = arr("docs").map {
-            StockDoc(it.getString("id"), it.ts(), it.getString("kind"), it.optString("note", ""), it.optLong("cost"), it.optBoolean("voided"), it.upd(), it.optBoolean("counted"), it.str("chequeId"), it.optString("priceBasis", "BUY"))
+            StockDoc(it.getString("id"), it.ts(), it.getString("kind"), it.optString("note", ""), it.optLong("cost"), it.optBoolean("voided"), it.upd(), it.optBoolean("counted"), it.str("chequeId"), it.optString("priceBasis", "BUY"), it.optString("payment", ""))
         }
         val sales = arr("sales").map {
             Sale(it.getString("id"), it.ts(), it.optLong("subtotal"), it.optLong("discount"), it.optLong("total"),

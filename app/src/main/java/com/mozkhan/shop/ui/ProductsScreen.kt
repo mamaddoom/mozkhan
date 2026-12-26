@@ -124,9 +124,7 @@ fun ProductsScreen(vm: MainVm, onEdit: (String) -> Unit, onNew: () -> Unit, canM
                     Text(it, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            AppField(query, { query = it }, "جستجو (اسم، بارکد، کد، تگ)", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                leading = { Icon(Icons.Filled.Search, null) },
-                trailing = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "پاک کردن") } })
+            SearchField(query, { query = it }, "جستجو (اسم، بارکد، کد، تگ)", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) { ScanButton { query = it } }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { FilterChip(cat == null && !onlyWeight, { cat = null; onlyWeight = false }, label = { Text("همه") }) }
                 item { FilterChip(onlyWeight, { onlyWeight = !onlyWeight }, label = { Text("وزنی") }) }

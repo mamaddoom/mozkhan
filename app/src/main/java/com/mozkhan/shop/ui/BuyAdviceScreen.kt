@@ -41,13 +41,7 @@ fun BuyAdviceScreen(vm: MainVm, onBack: () -> Unit, onBuy: (productId: String) -
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
-                Column {
-                    Text("پیشنهاد خرید", style = MaterialTheme.typography.headlineSmall)
-                    Text("بر اساس فروش ${Fmt.digits(a.days.toString())} روز گذشته", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+            ScreenHeader("پیشنهاد خرید", onBack, subtitle = "بر اساس فروش ${Fmt.digits(a.days.toString())} روز گذشته")
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

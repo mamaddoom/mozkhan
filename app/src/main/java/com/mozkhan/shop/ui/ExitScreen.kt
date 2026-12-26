@@ -69,13 +69,7 @@ fun ExitScreen(vm: MainVm, onBack: () -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
-                Column {
-                    Text("خروج از انبار", style = MaterialTheme.typography.headlineSmall)
-                    Text("فقط کالا از انبار کم می‌شود؛ پول کم نمی‌شود مگر تیک «محاسبهٔ مبلغ» را بزنید", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+            ScreenHeader("خروج از انبار", onBack, subtitle = "فقط کالا از انبار کم می‌شود؛ پول کم نمی‌شود مگر تیک «محاسبهٔ مبلغ» را بزنید")
         }
         item {
             AppCard {
@@ -85,7 +79,7 @@ fun ExitScreen(vm: MainVm, onBack: () -> Unit) {
                         items(kinds) { (k, v) -> FilterChip(kind == k, { kind = k }, label = { Text(v) }) }
                     }
                     AppField(note, { note = it }, "توضیحات سند (اختیاری)", Modifier.fillMaxWidth())
-                    AppField(query, { query = it }, "افزودن کالا (نام، بارکد یا تگ)", Modifier.fillMaxWidth(), leading = { Icon(Icons.Filled.Search, null) })
+                    SearchField(query, { query = it }, "افزودن کالا (نام، بارکد یا تگ)", Modifier.fillMaxWidth()) { ScanButton { query = it } }
                     results.forEach { p ->
                         ProductRow(p, cur) {
                             if (lines.none { it.first.id == p.id }) lines.add(p to if (p.isMeasured) 100.0 else 1.0)
