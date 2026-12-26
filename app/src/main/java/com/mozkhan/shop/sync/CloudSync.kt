@@ -763,7 +763,7 @@ internal fun Product.toMap(): Map<String, Any?> = mapOf(
     "buyPrice" to buyPrice, "sellPrice" to sellPrice, "minStock" to minStock, "fingerprints" to fingerprints,
     "favorite" to favorite, "deleted" to deleted, "updatedAt" to updatedAt,
     "boxBarcode" to boxBarcode, "boxSize" to boxSize, "boxBuyPrice" to boxBuyPrice, "boxSellPrice" to boxSellPrice,
-    "trackStock" to trackStock, "code" to code, "kind" to kind, "tags" to tags,
+    "trackStock" to trackStock, "code" to code, "kind" to kind, "tags" to tags, "listQty" to listQty, "buyQty" to buyQty,
 )
 
 internal fun Map<String, Any?>.toProduct() = Product(
@@ -773,7 +773,7 @@ internal fun Map<String, Any?>.toProduct() = Product(
     favorite = b("favorite"), deleted = b("deleted"), updatedAt = l("updatedAt"),
     boxBarcode = sn("boxBarcode"), boxSize = l("boxSize").toInt(), boxBuyPrice = l("boxBuyPrice"), boxSellPrice = l("boxSellPrice"),
     trackStock = b("trackStock", true), code = s("code"), kind = s("kind", "GOODS"),
-    tags = s("tags"),
+    tags = s("tags"), listQty = dbl("listQty"), buyQty = dbl("buyQty"),
 ).also { require(it.id.isNotEmpty()) }
 
 internal fun StockMove.toMap(): Map<String, Any?> = mapOf(

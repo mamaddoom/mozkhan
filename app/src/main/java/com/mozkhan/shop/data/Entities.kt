@@ -69,6 +69,10 @@ data class Product(
     @ColumnInfo(defaultValue = "GOODS") val kind: String = KIND_GOODS,
     /** free labels for grouping and group editing (brand, family...), joined by '|' (see [com.mozkhan.shop.util.Tags]) */
     @ColumnInfo(defaultValue = "") val tags: String = "",
+    /** shopping list: planned quantity in base units; 0 = not on the list */
+    @ColumnInfo(defaultValue = "0") val listQty: Double = 0.0,
+    /** default purchase quantity in base units; 0 = not defined */
+    @ColumnInfo(defaultValue = "0") val buyQty: Double = 0.0,
 )
 
 /**
@@ -222,8 +226,14 @@ data class ProductWithStock(
     val code: String = "",
     val kind: String = KIND_GOODS,
     val tags: String = "",
+    val listQty: Double = 0.0,
+    val buyQty: Double = 0.0,
 ) {
     val tagList: List<String> get() = com.mozkhan.shop.util.Tags.parse(tags)
+    /** cafe raw material that is ALSO sold by weight at the register: one shared stock */
+    val isBulkCoffee get() = category == CAT_COFFEE_BULK
+    val sellable get() = kind != KIND_INGREDIENT || isBulkCoffee
+    val inCafeStore get() = kind == KIND_INGREDIENT || isBulkCoffee
     val isLoose get() = com.mozkhan.shop.util.Tags.has(tagList, TAG_LOOSE)
     /** search: name, barcode (pack or carton), code and tags; [q] must already be normalised (Fmt.normalize + trim) */
     fun matches(q: String): Boolean = q.isEmpty() || name.contains(q, true) || barcode?.contains(q) == true ||

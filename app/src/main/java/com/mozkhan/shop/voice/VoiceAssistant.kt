@@ -29,7 +29,7 @@ object VoiceAssistant {
     fun key(spoken: String): String = VoiceParser.sound(spoken).replace(" ", "")
 
     fun lines(items: List<VoiceParser.Item>, products: List<ProductWithStock>, learned: Map<String, String> = emptyMap()): List<Line> {
-        val sellable = products.filter { it.kind != KIND_INGREDIENT }
+        val sellable = products.filter { it.sellable }
         return items.map { it -> line(it, sellable, learned) }
     }
 
@@ -122,7 +122,7 @@ object VoiceAssistant {
     ): String? {
         val list = readings.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (list.size <= 1) return list.firstOrNull()
-        val sellable = products.filter { it.kind != KIND_INGREDIENT }
+        val sellable = products.filter { it.sellable }
         return list.withIndex().maxByOrNull { (i, text) -> fit(text, sellable, methods, learned) - 0.01 * i }?.value
     }
 

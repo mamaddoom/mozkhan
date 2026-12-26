@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Inventory
@@ -42,6 +43,7 @@ fun MoreScreen(vm: MainVm, onGo: (String) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("بیشتر", style = MaterialTheme.typography.headlineSmall)
         Item("گزارش‌ها", "سود و زیان، فروش، خریدها و هزینه‌ها", Icons.Filled.QueryStats, MaterialTheme.colorScheme.primary) { onGo("reports") }
+        Item("لیست خرید", "کمبودی‌ها، لیست خودتان و ثبت خرید با به‌روزرسانی موجودی و قیمت", Icons.Filled.Checklist, MaterialTheme.extra.warn) { onGo("shopping") }
         Item("کافه", "انبار مواد، دستور ساخت و قیمت تمام‌شدهٔ نوشیدنی‌ها", Icons.Filled.Coffee, MaterialTheme.extra.profit) { onGo("cafe") }
         Item("نسیه و مشتریان", if (debt > 0) "جمع بدهی: " + Fmt.money(debt, cur) else "ثبت بدهی و دریافتی مشتریان", Icons.Filled.Group, MaterialTheme.extra.warn) { onGo("credit") }
         val closes by vm.closes.collectAsState()

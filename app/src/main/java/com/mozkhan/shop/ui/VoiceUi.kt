@@ -261,7 +261,7 @@ fun VoiceSellSheet(vm: MainVm, onDismiss: () -> Unit, onMessage: (String) -> Uni
             val again: @Composable () -> Unit = { OutlinedButton(onClick = mic) { Text("دوباره") } }
             when (cmd) {
                 is Cmd.Add -> {
-                    val sellable = products.filter { it.kind != KIND_INGREDIENT }
+                    val sellable = products.filter { it.sellable }
                     val lines = cmd.items.mapIndexed { i, item ->
                         val base = VoiceAssistant.line(item, sellable, learned)
                         val l = picks[i]?.let { VoiceAssistant.resolve(item, it, base.choices, null) } ?: base

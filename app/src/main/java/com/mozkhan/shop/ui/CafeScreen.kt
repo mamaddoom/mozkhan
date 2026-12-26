@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mozkhan.shop.data.CAT_COFFEE_BULK
 import com.mozkhan.shop.data.CAT_DRINK
 import com.mozkhan.shop.data.CAT_INGREDIENT
 import com.mozkhan.shop.data.KIND_DRINK
@@ -76,6 +77,7 @@ fun CafeScreen(vm: MainVm, onBack: () -> Unit) {
     var restock by remember { mutableStateOf<ProductWithStock?>(null) }
     var editingDrink by remember { mutableStateOf<ProductWithStock?>(null) }
     var newDrink by remember { mutableStateOf(false) }
+    var bulk by remember { mutableStateOf<ProductWithStock?>(null) }
 
     val drinks = products.filter { it.kind == KIND_DRINK }
 
@@ -122,6 +124,9 @@ fun CafeScreen(vm: MainVm, onBack: () -> Unit) {
                                     Button(onClick = { restock = p }) { Text("خرید جدید") }
                                     OutlinedButton(onClick = { ingredientDialog = p to true }) { Text("ویرایش") }
                                 }
+                                if (p.unit == Measure.WEIGHT) OutlinedButton(onClick = { bulk = p }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (p.isBulkCoffee) "فروش فله: " + Fmt.money(p.sellPrice, cur) + " هر کیلو (تغییر قیمت)" else "افزودن به فروش فله")
+                                }
                             }
                         }
                     }
@@ -161,6 +166,7 @@ fun CafeScreen(vm: MainVm, onBack: () -> Unit) {
     }
 
     ingredientDialog?.let { (item, _) -> IngredientDialog(vm, item, cur) { ingredientDialog = null } }
+    bulk?.let { p -> BulkSaleDialog(vm, p, cur) { bulk = null } }
     restock?.let { p ->
         RestockDialog(p, cur, askSell = false, cheques = vm.cheques.collectAsState().value, onDismiss = { restock = null }) { qty, unitCost, newBuy, _, _, _, supplier, pay ->
             vm.restock(p.id, qty, unitCost, newBuy, null, null, null, supplier, pay?.existingId, pay?.newCheque)
@@ -170,6 +176,29 @@ fun CafeScreen(vm: MainVm, onBack: () -> Unit) {
 
 private fun perUnit(p: ProductWithStock) = when (p.unit) { Measure.WEIGHT -> "(هر کیلو)"; Measure.VOLUME -> "(هر لیتر)"; else -> "(هر عدد)" }
 
+/** Puts a raw material on the register as bulk coffee (same product, so one stock) or changes its price. */
+@Composable
+private fun BulkSaleDialog(vm: MainVm, p: ProductWithStock, cur: Currency, onDismiss: () -> Unit) {
+    var price by remember { mutableStateOf(p.sellPrice) }
+    ImeAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("فروش فله: " + p.name) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("در فروش، بخش قهوه فله دیده می‌شود و از همین موجودی کم می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                MoneyField("قیمت فروش هر کیلو", price, cur, { price = it }, Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(enabled = price > 0, onClick = { vm.setBulkSale(p.id, price); onDismiss() }) { Text("ذخیره") } },
+        dismissButton = {
+            Row {
+                if (p.isBulkCoffee) TextButton(onClick = { vm.setBulkSale(p.id, 0); onDismiss() }) { Text("حذف از فروش فله", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onDismiss) { Text("انصراف") }
+            }
+        },
+    )
+}
+
 @Composable
 private fun IngredientDialog(vm: MainVm, item: ProductWithStock?, cur: Currency, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -177,6 +206,7 @@ private fun IngredientDialog(vm: MainVm, item: ProductWithStock?, cur: Currency,
     var unit by remember { mutableStateOf(item?.unit ?: Measure.PIECE) }
     var buy by remember { mutableStateOf(item?.buyPrice ?: 0L) }
     var min by remember { mutableStateOf(item?.let { if (it.minStock > 0) (if (it.isMeasured) it.minStock / 1000 else it.minStock).toString().removeSuffix(".0") else "" }.orEmpty()) }
+    var buyDefault by remember { mutableStateOf(item?.let { if (it.buyQty > 0) com.mozkhan.shop.util.Shopping.plain(if (it.isMeasured) it.buyQty / 1000 else it.buyQty) else "" }.orEmpty()) }
     var opening by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -196,6 +226,7 @@ private fun IngredientDialog(vm: MainVm, item: ProductWithStock?, cur: Currency,
                 MoneyField("قیمت خرید هر $unitName", buy, cur, { buy = it }, Modifier.fillMaxWidth())
                 if (item == null) NumberField("موجودی اولیه", opening, { opening = it }, Modifier.fillMaxWidth(), suffix = unitName)
                 NumberField("هشدار کمبود در", min, { min = it }, Modifier.fillMaxWidth(), suffix = unitName)
+                NumberField("مقدار خرید پیش‌فرض (لیست خرید)", buyDefault, { buyDefault = it }, Modifier.fillMaxWidth(), suffix = unitName)
                 Text("در دستور ساخت، مقدار مصرف را به " + Fmt.unitLabel(unit) + " وارد می‌کنید.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
@@ -216,7 +247,10 @@ private fun IngredientDialog(vm: MainVm, item: ProductWithStock?, cur: Currency,
                         val factor = if (unit != Measure.PIECE) 1000.0 else 1.0
                         val p = (base ?: Product(newId(), name.trim(), category = CAT_INGREDIENT, kind = KIND_INGREDIENT, code = vm.repo.nextCode())).copy(
                             name = name.trim(), unit = unit, buyPrice = buy, minStock = Fmt.parseDouble(min) * factor,
-                            category = CAT_INGREDIENT, kind = KIND_INGREDIENT, trackStock = true,
+                            buyQty = Fmt.parseDouble(buyDefault) * factor, trackStock = true,
+                            // a bulk coffee stays on the register (and keeps its kind); anything else is a plain material
+                            category = if (base?.category == CAT_COFFEE_BULK) CAT_COFFEE_BULK else CAT_INGREDIENT,
+                            kind = if (base?.category == CAT_COFFEE_BULK) base.kind else KIND_INGREDIENT,
                         )
                         val op = Fmt.parseDouble(opening) * factor
                         vm.persist { vm.repo.saveProduct(p, if (item == null && op > 0) op else null) }

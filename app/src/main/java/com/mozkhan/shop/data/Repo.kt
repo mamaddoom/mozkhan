@@ -239,6 +239,23 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         }
     }
 
+    /** shopping list: [qty] in base units, 0 removes the item */
+    suspend fun setListQty(productId: String, qty: Double) = editProduct(productId) { it.copy(listQty = qty.coerceAtLeast(0.0)) }
+
+    /** sells a cafe raw material by weight ([pricePerKilo] > 0) or takes it off the register; the stock row is the same */
+    suspend fun setBulkSale(productId: String, pricePerKilo: Long) = editProduct(productId) {
+        if (pricePerKilo > 0) it.copy(category = CAT_COFFEE_BULK, sellPrice = pricePerKilo, favorite = true)
+        else it.copy(category = CAT_INGREDIENT, kind = KIND_INGREDIENT, sellPrice = 0, favorite = false)
+    }
+
+    private suspend fun editProduct(id: String, change: (Product) -> Product) {
+        db.withTransaction {
+            val p = db.products().raw(id) ?: return@withTransaction
+            db.products().upsert(change(p).copy(updatedAt = System.currentTimeMillis()))
+            sync.enqueue(PRODUCTS, id)
+        }
+    }
+
     suspend fun adjustStock(productId: String, delta: Double, reason: String) {
         if (delta == 0.0) return
         val p = db.products().raw(productId)
@@ -267,6 +284,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
             sellPrice = newSellPrice ?: old.sellPrice,
             boxBuyPrice = newBoxBuy ?: old.boxBuyPrice,
             boxSellPrice = newBoxSell ?: old.boxSellPrice,
+            listQty = 0.0,
             updatedAt = now,
         )
         val doc = StockDoc(newId(), now, "PURCHASE", supplier.trim(), Math.round(qty * unitCost), updatedAt = now, chequeId = newCheque?.id ?: chequeId)
@@ -619,7 +637,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
                     .put("favorite", it.favorite).put("deleted", it.deleted).put("updatedAt", it.updatedAt)
                     .put("boxBarcode", it.boxBarcode ?: JSONObject.NULL).put("boxSize", it.boxSize)
                     .put("boxBuyPrice", it.boxBuyPrice).put("boxSellPrice", it.boxSellPrice).put("trackStock", it.trackStock)
-                    .put("code", it.code).put("kind", it.kind).put("tags", it.tags))
+                    .put("code", it.code).put("kind", it.kind).put("tags", it.tags).put("listQty", it.listQty).put("buyQty", it.buyQty))
             }
         })
         o.put("moves", JSONArray().apply {
@@ -761,7 +779,7 @@ object BackupParser {
                 it.optLong("buyPrice"), it.optLong("sellPrice"), it.optDouble("minStock", 0.0),
                 it.optString("fingerprints", ""), it.optBoolean("favorite"), it.optBoolean("deleted"), it.pos("updatedAt") ?: exported,
                 it.str("boxBarcode"), it.optInt("boxSize", 0), it.optLong("boxBuyPrice", 0), it.optLong("boxSellPrice", 0),
-                it.optBoolean("trackStock", true), it.optString("code", ""), it.optString("kind", KIND_GOODS), it.optString("tags", ""))
+                it.optBoolean("trackStock", true), it.optString("code", ""), it.optString("kind", KIND_GOODS), it.optString("tags", ""), it.optDouble("listQty", 0.0), it.optDouble("buyQty", 0.0))
         }
         val moves = arr("moves").map {
             StockMove(it.getString("id"), it.getString("productId"), it.getDouble("qty"), it.getString("reason"), it.str("refId"), it.ts(), it.optDouble("unitCost", 0.0))

@@ -130,6 +130,7 @@ fun ProductEditScreen(
     var buy by remember { mutableStateOf(0L) }
     var sell by remember { mutableStateOf(0L) }
     var minStock by remember { mutableStateOf("") }
+    var buyDefault by remember { mutableStateOf("") }
     var stockIn by remember { mutableStateOf("") }
     var openingIsPurchase by remember { mutableStateOf(false) }
     var favorite by remember { mutableStateOf(coffeeCup || coffeeBulk) }
@@ -179,6 +180,7 @@ fun ProductEditScreen(
                 hasBox = r.boxSize > 1; boxCode = r.boxBarcode.orEmpty(); boxSize = if (r.boxSize > 1) r.boxSize.toString() else "10"
                 boxBuy = r.boxBuyPrice; boxSell = r.boxSellPrice
                 minStock = if (r.minStock > 0) (if (r.unit != Measure.PIECE) r.minStock / 1000 else r.minStock).toString().removeSuffix(".0") else ""
+                buyDefault = if (r.buyQty > 0) com.mozkhan.shop.util.Shopping.plain(if (r.unit != Measure.PIECE) r.buyQty / 1000 else r.buyQty) else ""
                 prints.clear(); prints.addAll(r.fingerprints.split('|').filter { it.isNotBlank() })
             } else if (r != null) {
                 // after a restock the prices changed in the database: show them
@@ -284,6 +286,7 @@ fun ProductEditScreen(
                     name = n, barcode = b, category = category.trim().ifEmpty { "سایر" }, unit = measure,
                     buyPrice = buy, sellPrice = sell,
                     minStock = if (trackStock) Fmt.parseDouble(minStock) * factor else 0.0,
+                    buyQty = if (trackStock) Fmt.parseDouble(buyDefault) * factor else 0.0,
                     fingerprints = prints.joinToString("|"), favorite = favorite,
                     boxBarcode = if (boxed) bc else null, boxSize = if (boxed) size else 0,
                     boxBuyPrice = if (boxed) boxBuy else 0, boxSellPrice = if (boxed) boxSell else 0,
@@ -626,6 +629,7 @@ fun ProductEditScreen(
                             Text("برای کم کردن از موجودی دکمهٔ «±» کنار فیلد را بزنید (یا قبل از عدد - بنویسید). برای ثبت خرید جدید از دکمهٔ «خرید جدید» بالای صفحه استفاده کنید تا قیمت خرید و گزارش هم درست شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         NumberField("هشدار کمبود موجودی در", minStock, { minStock = it; dirty = true }, Modifier.fillMaxWidth(), suffix = unitLabel)
+                        NumberField("مقدار خرید پیش‌فرض (لیست خرید)", buyDefault, { buyDefault = it; dirty = true }, Modifier.fillMaxWidth(), suffix = unitLabel)
                     } else Text("موجودی این کالا ثبت و کم نمی‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else Text("قهوه دانه‌ای بدون موجودی اولیه است؛ فقط فروش تکی با قیمت ثابت. اگر دستور ساخت دارد، از بخش «کافه» تعریف کنید.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

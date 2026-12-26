@@ -164,10 +164,10 @@ class MainVm(app: Application) : AndroidViewModel(app) {
 
     /** shop + cafe menu items (never ingredients) */
     val products: StateFlow<List<ProductWithStock>> =
-        allProducts.map { l -> l.filter { it.kind != KIND_INGREDIENT } }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        allProducts.map { l -> l.filter { it.sellable } }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val ingredients: StateFlow<List<ProductWithStock>> =
-        allProducts.map { l -> l.filter { it.kind == KIND_INGREDIENT } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        allProducts.map { l -> l.filter { it.inCafeStore } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /**
      * product id -> stored reference fingerprints (kept out of the product list so stock changes stay cheap).
@@ -317,7 +317,7 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         touch()
         launch {
             val p = repo.byBarcode(code)
-            if (p == null || p.kind == KIND_INGREDIENT) { fb.error(); _pending.value = Pending.Unknown(code) }
+            if (p == null || !p.sellable) { fb.error(); _pending.value = Pending.Unknown(code) }
             else {
                 fb.success()
                 val box = p.hasBox && p.boxBarcode == code && p.barcode != code
@@ -382,6 +382,12 @@ class MainVm(app: Application) : AndroidViewModel(app) {
 
     fun deleteProduct(id: String) = launch { repo.deleteProduct(id) }
     fun favorite(id: String, v: Boolean) = launch { repo.toggleFavorite(id, v) }
+
+    fun setListQty(id: String, qty: Double) = launch { repo.setListQty(id, qty) }
+    fun setBulkSale(id: String, pricePerKilo: Long) = launch { repo.setBulkSale(id, pricePerKilo); fb.success() }
+
+    /** what was typed on the shopping list and not yet recorded (survives leaving the screen) */
+    val shopDrafts = androidx.compose.runtime.mutableStateMapOf<String, ShopDraft>()
 
     fun restock(
         productId: String, qty: Double, unitCost: Double, newBuy: Long, newSell: Long?, newBoxBuy: Long?, newBoxSell: Long?,

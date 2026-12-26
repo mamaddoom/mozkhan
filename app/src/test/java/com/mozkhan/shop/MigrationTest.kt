@@ -11,6 +11,7 @@ import com.mozkhan.shop.data.MIGRATION_6_7
 import com.mozkhan.shop.data.MIGRATION_7_8
 import com.mozkhan.shop.data.MIGRATION_8_9
 import com.mozkhan.shop.data.MIGRATION_9_10
+import com.mozkhan.shop.data.MIGRATION_10_11
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -176,9 +177,21 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate10To11_productsStartOffTheShoppingList() {
+        val db = helper.createDatabase("mig1011.db", 10)
+        db.execSQL(
+            "INSERT INTO products (id,name,barcode,category,unit,buyPrice,sellPrice,minStock,fingerprints,favorite,deleted,updatedAt,boxBarcode,boxSize,boxBuyPrice,boxSellPrice,trackStock,code,kind,tags) " +
+                "VALUES ('p1','x','1','y','PIECE',10,20,0,'',0,0,5,NULL,0,0,0,1,'1','GOODS','')",
+        )
+        db.close()
+        val m = helper.runMigrationsAndValidate("mig1011.db", 11, true, MIGRATION_10_11)
+        m.query("SELECT listQty, buyQty FROM products").use { c -> c.moveToFirst(); assertEquals(0.0, c.getDouble(0), 0.0); assertEquals(0.0, c.getDouble(1), 0.0) }
+    }
+
+    @Test
     fun versionConstantMatchesDatabase() {
         // AppDb.VERSION drives the pre-migration safety copy: it must follow the @Database version
-        assertEquals(10, AppDb.VERSION)
+        assertEquals(11, AppDb.VERSION)
     }
 
     @Test
