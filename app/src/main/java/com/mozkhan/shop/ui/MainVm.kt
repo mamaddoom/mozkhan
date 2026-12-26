@@ -16,6 +16,17 @@ import com.mozkhan.shop.data.KIND_DRINK
 import com.mozkhan.shop.data.KIND_INGREDIENT
 import com.mozkhan.shop.data.Product
 import com.mozkhan.shop.data.ProductWithStock
+import com.mozkhan.shop.data.changeSalePayment
+import com.mozkhan.shop.data.returnItems
+import com.mozkhan.shop.data.returnable
+import com.mozkhan.shop.data.deleteRecord
+import com.mozkhan.shop.data.runRecurring
+import com.mozkhan.shop.data.saveRecord
+import com.mozkhan.shop.data.changeSalePayment
+import com.mozkhan.shop.data.returnItems
+import com.mozkhan.shop.data.returnable
+import com.mozkhan.shop.data.deleteRecord
+import com.mozkhan.shop.data.saveRecord
 import com.mozkhan.shop.data.RecipeItem
 import com.mozkhan.shop.data.Sale
 import com.mozkhan.shop.data.StockDoc
@@ -720,13 +731,70 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     val recent: StateFlow<List<Sale>> = repo.recentSales(6)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun refreshToday() { dayStart.value = Jalali.startOfDay(System.currentTimeMillis()) }
+    fun refreshToday() {
+        val day = Jalali.startOfDay(System.currentTimeMillis())
+        if (day != dayStart.value) launch { repo.runRecurring() }
+        dayStart.value = day
+    }
 
     fun voidSale(id: String) = launch { repo.voidSale(id) }
     fun addExpense(title: String, amount: Long) = launch { repo.addExpense(title, amount) }
     fun deleteExpense(e: Expense) = launch { repo.deleteExpense(e) }
 
     fun money(v: Long) = Fmt.money(v, currency.value)
+
+    // ------------------------------------------------------------------ returns and corrections
+    suspend fun returnable(saleId: String) = repo.returnable(saleId)
+    fun returnItems(saleId: String, qtys: Map<String, Double>, refund: String, onDone: () -> Unit = {}) =
+        launch { repo.returnItems(saleId, qtys, refund); fb.success(); onDone() }
+    fun changePayment(saleId: String, payment: String, customerId: String?) = launch { repo.changeSalePayment(saleId, payment, customerId); fb.success() }
+
+    // ------------------------------------------------------------------ suppliers, monthly expenses, owner's money, audit log
+    val purchaseDocs = repo.db.stock().observePurchaseDocs().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private fun records(vararg types: String) = repo.db.records().observe(types.toList()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val supplierRecords = records(com.mozkhan.shop.data.REC_SUPPLIER_PAY, com.mozkhan.shop.data.REC_SUPPLIER_DEBT)
+    val moneyRecords = records(com.mozkhan.shop.data.REC_RECURRING, com.mozkhan.shop.data.REC_OWNER)
+    val events = repo.db.records().observeLog(300).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun addRecord(type: String, title: String, party: String, amount: Long, extra: String = "") = launch {
+        repo.saveRecord(com.mozkhan.shop.data.Rec(java.util.UUID.randomUUID().toString(), type, title.trim(), party.trim(), amount, extra = extra))
+        fb.success()
+    }
+    fun addRecurring(title: String, amount: Long, day: Int) = launch {
+        repo.saveRecord(com.mozkhan.shop.data.Rec(java.util.UUID.randomUUID().toString(), com.mozkhan.shop.data.REC_RECURRING, title.trim(), amount = amount, extra = day.toString()))
+        repo.runRecurring()
+        fb.success()
+    }
+    fun deleteRecord(id: String) = launch { repo.deleteRecord(id) }
+
+    // ------------------------------------------------------------------ carts put aside
+    private val _held = MutableStateFlow(com.mozkhan.shop.util.HeldCarts.fromJson(prefs.heldCarts))
+    val held = _held.asStateFlow()
+    private fun storeHeld(list: List<com.mozkhan.shop.util.HeldCart>) { prefs.heldCarts = com.mozkhan.shop.util.HeldCarts.toJson(list); _held.value = list }
+
+    fun holdCart(name: String = "") {
+        val lines = _cart.value
+        if (lines.isEmpty()) return
+        storeHeld(_held.value + com.mozkhan.shop.util.HeldCart(
+            java.util.UUID.randomUUID().toString(), System.currentTimeMillis(), name.trim(), _discount.value, lines.map(com.mozkhan.shop.util.HeldCarts::of),
+        ))
+        clearCart(); touch()
+    }
+
+    /** Brings a held cart back; what is in the cart now is held in its place. Returns how many goods no longer exist. */
+    fun resumeCart(id: String): Int {
+        val h = _held.value.firstOrNull { it.id == id } ?: return 0
+        holdCart()
+        val byId = allProducts.value.associateBy { it.id }
+        val lines = h.lines.mapNotNull { com.mozkhan.shop.util.HeldCarts.restore(it, byId) }
+        _cart.value = lines
+        _discount.value = h.discount
+        storeHeld(_held.value.filter { it.id != id })
+        touch()
+        return h.lines.size - lines.size
+    }
+
+    fun dropHeld(id: String) = storeHeld(_held.value.filter { it.id != id })
 }
 
 /** what is stored on a purchase document: plain cash and plain cheque need nothing (that is the old form) */

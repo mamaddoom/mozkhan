@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Coffee
@@ -45,6 +48,9 @@ fun MoreScreen(vm: MainVm, onGo: (String) -> Unit) {
         Item("گزارش‌ها", "سود و زیان، فروش، خریدها و هزینه‌ها", Icons.Filled.QueryStats, MaterialTheme.colorScheme.primary) { onGo("reports") }
         Item("چک‌لیست خرید", "صدور درخواست خرید از کمبودی‌ها", Icons.Filled.Checklist, MaterialTheme.extra.warn) { onGo("checklist") }
         Item("لیست خرید", "ورود خریدهای درخواست‌شده: قیمت، موجودی، نقد، چک و ترکیبی", Icons.Filled.ShoppingCart, MaterialTheme.extra.profit) { onGo("shopping") }
+        Item("تأمین‌کنندگان", "خرید، پرداخت و بدهی به هر فروشنده", Icons.Filled.LocalShipping, MaterialTheme.extra.warn) { onGo("suppliers") }
+        Item("تقویم سررسید", "چک‌ها و هزینه‌های ماهانه", Icons.Filled.CalendarMonth, MaterialTheme.colorScheme.primary) { onGo("calendar") }
+        Item("هزینهٔ ماهانه و برداشت", "اجاره و حقوق خودکار، برداشت و واریز صاحب مغازه", Icons.Filled.Savings, MaterialTheme.extra.profit) { onGo("money") }
         Item("کافه", "انبار مواد، دستور ساخت و قیمت تمام‌شدهٔ نوشیدنی‌ها", Icons.Filled.Coffee, MaterialTheme.extra.profit) { onGo("cafe") }
         Item("نسیه و مشتریان", if (debt > 0) "جمع بدهی: " + Fmt.money(debt, cur) else "ثبت بدهی و دریافتی مشتریان", Icons.Filled.Group, MaterialTheme.extra.warn) { onGo("credit") }
         val closes by vm.closes.collectAsState()

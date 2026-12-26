@@ -18,6 +18,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.mozkhan.shop.R
 import com.mozkhan.shop.data.Sale
+import com.mozkhan.shop.data.isReturn
 import com.mozkhan.shop.data.SaleItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -36,8 +37,8 @@ object InvoiceShare {
         val payment: String,
         val cur: Currency,
         /** document heading (a sale invoice by default; stock-exit documents use their own) */
-        val title: String = "فاکتور فروش",
-        val totalLabel: String = "مبلغ قابل پرداخت",
+        val title: String = if (sale.isReturn) "برگشت از فروش" else "فاکتور فروش",
+        val totalLabel: String = if (sale.isReturn) "مبلغ برگشتی" else "مبلغ قابل پرداخت",
         /** labels under the header; null = customer / payment / seller of the sale */
         val pills: List<String>? = null,
         val footer: String = "از خرید شما سپاسگزاریم",

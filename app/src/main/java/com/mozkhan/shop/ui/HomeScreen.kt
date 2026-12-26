@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mozkhan.shop.data.isReturn
 import com.mozkhan.shop.util.Fmt
 import com.mozkhan.shop.util.Jalali
 import kotlinx.coroutines.delay
@@ -135,6 +136,7 @@ fun HomeScreen(vm: MainVm, onGo: (String) -> Unit, onNew: () -> Unit) {
                         Text(Jalali.dateTime(s.ts), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (s.voided) Pill("ابطال", MaterialTheme.colorScheme.error)
+                    else if (s.isReturn) Pill("مرجوعی", MaterialTheme.colorScheme.error)
                     else Pill("+" + Fmt.moneyShort(s.total - s.cost, cur), MaterialTheme.extra.profit)
                 }
             }

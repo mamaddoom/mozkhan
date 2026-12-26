@@ -182,6 +182,12 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         var move: StockMove? = null
         var doc: StockDoc? = null
         db.withTransaction {
+            val old = db.products().raw(saved.id)
+            if (old != null && (old.sellPrice != saved.sellPrice || old.buyPrice != saved.buyPrice))
+                log("تغییر قیمت", saved.name + ": " + listOfNotNull(
+                    ("خرید " + logMoney(old.buyPrice) + " ← " + logMoney(saved.buyPrice)).takeIf { old.buyPrice != saved.buyPrice },
+                    ("فروش " + logMoney(old.sellPrice) + " ← " + logMoney(saved.sellPrice)).takeIf { old.sellPrice != saved.sellPrice },
+                ).joinToString("، "))
             db.products().upsert(saved)
             if (saved.trackStock && openingStock != null && openingStock != 0.0) {
                 val unitCost = if (saved.unit == Measure.PIECE) saved.buyPrice.toDouble() else saved.buyPrice / 1000.0
@@ -228,6 +234,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
 
     suspend fun deleteProduct(id: String) {
         db.withTransaction {
+            db.products().raw(id)?.let { log("حذف کالا", it.name) }
             db.products().softDelete(id, System.currentTimeMillis())
             sync.enqueue(PRODUCTS, id)
         }
@@ -270,6 +277,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         db.withTransaction {
             db.stock().insert(m)
             sync.enqueue(MOVES, m.id)
+            log("اصلاح موجودی", (p?.name ?: "") + ": " + delta)
         }
     }
 
@@ -298,6 +306,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         val doc = StockDoc(newId(), now, "PURCHASE", supplier.trim(), Math.round(qty * unitCost), updatedAt = now, chequeId = newCheque?.id ?: chequeId, payment = payment)
         val move = StockMove(newId(), productId, qty, "PURCHASE", doc.id, now, unitCost)
         db.withTransaction {
+            if (updated.sellPrice != old.sellPrice) log("تغییر قیمت", old.name + ": فروش " + logMoney(old.sellPrice) + " ← " + logMoney(updated.sellPrice) + " (هنگام خرید)")
             db.products().upsert(updated)
             db.stock().insertDoc(doc)
             db.stock().insert(move)
@@ -315,6 +324,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         val rev = db.stock().movesOf(docId).filter { it.reason == "PURCHASE" }.map { StockMove(newId(), it.productId, -it.qty, "ADJUST", docId, now, it.unitCost) }
         db.withTransaction {
             db.stock().voidDoc(docId, now)
+            log("ابطال خرید", d.note + " — مبلغ " + logMoney(d.cost))
             db.stock().insertAll(rev)
             sync.enqueue(DOCS, docId); sync.enqueue(MOVES, rev.map { it.id })
         }
@@ -404,14 +414,21 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
     val closes = db.cash().observe()
 
     /** Money that went through the drawer on [day] (start of day), from every phone's records. */
-    data class CashDay(val cashSales: Long, val received: Long, val expenses: Long)
+    data class CashDay(
+        val cashSales: Long, val received: Long, val expenses: Long,
+        /** the owner's money put in (+) or taken out (−), and suppliers paid from the drawer (−) */
+        val other: Long = 0,
+    )
 
     suspend fun cashDay(day: Long): CashDay {
         val to = day + 86_400_000L - 1
         val sales = db.sales().observeSales(day, to).first()
         val received = db.credit().observePaidInRange(day, to).first()
         val expenses = db.expenses().observeSum(day, to).first()
-        return CashDay(sales.filter { !it.voided }.sumOf { PayMethods.amount(it.payment, it.total, PayMethods.CASH) }, received, expenses)
+        val other = db.records().list(listOf(REC_OWNER, REC_SUPPLIER_PAY)).filter { it.ts in day..to }.sumOf {
+            if (it.type == REC_OWNER) it.amount else if (it.extra == FROM_TILL) -it.amount else 0L
+        }
+        return CashDay(sales.filter { !it.voided }.sumOf { PayMethods.amount(it.payment, it.total, PayMethods.CASH) }, received, expenses, other)
     }
 
     suspend fun saveClose(c: CashClose) {
@@ -499,13 +516,16 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
     suspend fun voidSale(id: String) {
         val s = db.sales().sale(id) ?: return
         if (s.voided) return
+        require(s.isReturn || db.sales().returnsOf(RETURN_PREFIX + id).all { it.voided }) { "این فاکتور مرجوعی دارد؛ اول مرجوعی را باطل کنید" }
         // strictly newer than the stored row even when this phone's clock is behind the phone that made the invoice
         val now = maxOf(System.currentTimeMillis(), s.updatedAt + 1)
-        val moves = db.stock().movesOf(id).filter { it.reason == "SALE" || it.reason == "CONSUME" }
-            .map { StockMove(newId(), it.productId, -it.qty, "RETURN", id, now, it.unitCost) }
+        val undo = if (s.isReturn) "SALE" else "RETURN"
+        val moves = db.stock().movesOf(id).filter { if (s.isReturn) it.reason == "RETURN" else it.reason == "SALE" || it.reason == "CONSUME" }
+            .map { StockMove(newId(), it.productId, -it.qty, undo, id, now, it.unitCost) }
         db.withTransaction {
             db.sales().markVoided(id, now)
             db.stock().insertAll(moves)
+            log(if (s.isReturn) "ابطال مرجوعی" else "ابطال فاکتور", "مبلغ " + s.total)
             sync.enqueue(SALES, id); sync.enqueue(MOVES, moves.map { it.id })
         }
     }
@@ -605,7 +625,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
 
     suspend fun deleteExpense(e: Expense) {
         val ts = System.currentTimeMillis()
-        db.withTransaction { db.expenses().softDelete(e.id, ts); sync.enqueue(EXPENSES, e.id) }
+        db.withTransaction { db.expenses().softDelete(e.id, ts); sync.enqueue(EXPENSES, e.id); log("حذف هزینه", e.title + " — " + logMoney(e.amount)) }
     }
 
     // ------------------------------------------------------------ credit (نسیه)
@@ -623,7 +643,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
 
     suspend fun deleteCustomer(c: Customer) {
         val d = c.copy(deleted = true, updatedAt = System.currentTimeMillis())
-        db.withTransaction { db.credit().upsertCustomer(d); sync.enqueue(CUSTOMERS, d.id) }
+        db.withTransaction { db.credit().upsertCustomer(d); sync.enqueue(CUSTOMERS, d.id); log("حذف مشتری", c.name) }
     }
 
     suspend fun addPayment(customerId: String, amount: Long, note: String = "") {
@@ -632,7 +652,11 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
     }
 
     suspend fun deletePayment(id: String) {
-        db.withTransaction { db.credit().softDeletePayment(id, System.currentTimeMillis()); sync.enqueue(PAYMENTS, id) }
+        db.withTransaction {
+            val p = db.credit().payment(id)
+            db.credit().softDeletePayment(id, System.currentTimeMillis()); sync.enqueue(PAYMENTS, id)
+            log("حذف دریافتی نسیه", "مبلغ " + logMoney(p?.amount ?: 0))
+        }
     }
 
     // ------------------------------------------------------------ backup (JSON, versioned, tolerant)
@@ -716,6 +740,12 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
                     .put("deviceName", it.deviceName).put("ts", it.ts).put("deleted", it.deleted).put("updatedAt", it.updatedAt))
             }
         })
+        o.put("records", JSONArray().apply {
+            db.records().all().forEach {
+                put(JSONObject().put("id", it.id).put("type", it.type).put("title", it.title).put("party", it.party).put("amount", it.amount)
+                    .put("ts", it.ts).put("extra", it.extra).put("deleted", it.deleted).put("updatedAt", it.updatedAt))
+            }
+        })
         o.toString()
     }
 
@@ -750,6 +780,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
             db.recipes().upsertAll(r)
             db.cheques().upsertAll(ch)
             db.cash().upsertAll(cl)
+            db.records().upsertAll(Merge.newer(b.records, db.records().all().associateBy { it.id }, { it.id }, { it.updatedAt }))
         }
         // old files have no codes / kinds: repair, then re-upload what changed
         ensureCodes()
@@ -757,7 +788,7 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
         sync.fullResync()
     }
 
-    companion object { const val BACKUP_VERSION = 4 }
+    companion object { const val BACKUP_VERSION = 5 }
 }
 
 /** Parsed content of a backup file (pure: no database, unit-testable). */
@@ -766,6 +797,7 @@ class Backup(
     val items: List<SaleItem>, val expenses: List<Expense>, val customers: List<Customer>,
     val payments: List<CreditPayment>, val recipes: List<RecipeItem>, val cheques: List<Cheque> = emptyList(),
     val closes: List<CashClose> = emptyList(),
+    val records: List<Rec> = emptyList(),
 )
 
 object BackupParser {
@@ -827,7 +859,10 @@ object BackupParser {
                 it.optLong("expenses"), it.optLong("expected"), it.optLong("counted"), it.optString("note", ""), it.optString("deviceName", ""),
                 it.ts(), it.optBoolean("deleted"), it.upd())
         }
-        return Backup(products, moves, docs, sales, items, expenses, customers, payments, recipes, cheques, closes)
+        val records = arr("records").map {
+            Rec(it.getString("id"), it.getString("type"), it.optString("title", ""), it.optString("party", ""), it.optLong("amount"), it.ts(), it.optString("extra", ""), it.optBoolean("deleted"), it.upd())
+        }
+        return Backup(products, moves, docs, sales, items, expenses, customers, payments, recipes, cheques, closes, records)
     }
 }
 

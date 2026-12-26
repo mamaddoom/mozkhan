@@ -1,5 +1,7 @@
 package com.mozkhan.shop.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.mozkhan.shop.data.Sale
+import com.mozkhan.shop.data.isReturn
 import com.mozkhan.shop.data.SaleItem
 import com.mozkhan.shop.util.Currency
 import com.mozkhan.shop.util.Fmt
@@ -51,6 +54,8 @@ fun ReportsScreen(vm: MainVm) {
     var purchaseQuery by remember { mutableStateOf("") }
     var linkAsk by remember { mutableStateOf<PurchaseRow?>(null) }
     val cheques by vm.cheques.collectAsState()
+    val events by vm.events.collectAsState()
+    val salesOnly by vm.prefs.salesOnly.collectAsState()
     var voidAsk by remember { mutableStateOf<PurchaseRow?>(null) }
     var expenseAsk by remember { mutableStateOf<com.mozkhan.shop.data.Expense?>(null) }
 
@@ -64,12 +69,14 @@ fun ReportsScreen(vm: MainVm) {
         item { Text("گزارش‌ها", style = MaterialTheme.typography.headlineSmall) }
         item { FilterBar(vm, showDept = true) }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(section == 0, { section = 0 }, label = { Text("فروش و سود") })
                 FilterChip(section == 1, { section = 1 }, label = { Text("خریدها") })
+                FilterChip(section == 2, { section = 2 }, label = { Text("شلوغی") })
+                if (!salesOnly) FilterChip(section == 3, { section = 3 }, label = { Text("رویدادها") })
             }
         }
-        if (section == 1) purchaseSection(vm, r, cur, cheques, purchaseQuery, { purchaseQuery = it }, { voidAsk = it }, { linkAsk = it }) else {
+        if (section == 2) busySection(r.sales, cur) else if (section == 3) eventsSection(events) else if (section == 1) purchaseSection(vm, r, cur, cheques, purchaseQuery, { purchaseQuery = it }, { voidAsk = it }, { linkAsk = it }) else {
         item {
             val shown = if (filtered) gross else net
             val col = if (shown >= 0) MaterialTheme.extra.profit else MaterialTheme.extra.loss
@@ -256,11 +263,15 @@ private fun ExpenseDialog(cur: Currency, onDismiss: () -> Unit, onOk: (String, L
 internal fun SaleDetailDialog(vm: MainVm, s: Sale, cur: Currency, onDismiss: () -> Unit) {
     var share by remember { mutableStateOf(false) }
     if (share) { ShareInvoiceDialog(vm, s) { share = false }; return }
+    var returning by remember { mutableStateOf(false) }
+    if (returning) { ReturnDialog(vm, s, cur, { returning = false }, onDismiss); return }
+    var repay by remember { mutableStateOf(false) }
+    if (repay) { ChangePaymentDialog(vm, s, { repay = false }, onDismiss); return }
     val items by remember(s.id) { vm.repo.observeItemsOf(s.id) }.collectAsState(initial = emptyList<SaleItem>())
     var confirm by remember { mutableStateOf(false) }
     ImeAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("فاکتور " + Jalali.dateTime(s.ts)) },
+        title = { Text((if (s.isReturn) "مرجوعی " else "فاکتور ") + Jalali.dateTime(s.ts)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items.forEach {
@@ -272,15 +283,19 @@ internal fun SaleDetailDialog(vm: MainVm, s: Sale, cur: Currency, onDismiss: () 
                 if (s.discount > 0) SumRow("تخفیف", Fmt.money(s.discount, cur))
                 SumRow("جمع", Fmt.money(s.total, cur))
                 SumRow("سود", Fmt.money(s.total - s.cost, cur), MaterialTheme.extra.profit)
-                if (s.payment == "CREDIT") SumRow("نحوهٔ پرداخت", "نسیه")
+                if (!com.mozkhan.shop.util.PayMethods.isMix(s.payment)) SumRow("نحوهٔ پرداخت", payFa(s.payment))
                 if (com.mozkhan.shop.util.PayMethods.isMix(s.payment)) com.mozkhan.shop.util.PayMethods.parts(s.payment, s.total).forEach { (k, v) -> SumRow("پرداخت " + payFa(k), Fmt.money(v, cur)) }
                 if (s.deviceName.isNotBlank()) SumRow("فروشنده", s.deviceName)
-                if (confirm) Text("با ابطال، کالاها به موجودی برمی‌گردند. مطمئن هستید؟", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (!s.voided) Row {
+                    if (!s.isReturn) TextButton(onClick = { returning = true }) { Text("مرجوعی کالا") }
+                    TextButton(onClick = { repay = true }) { Text("تغییر پرداخت") }
+                }
+                if (confirm) Text(if (s.isReturn) "مرجوعی باطل شود؟ کالاها دوباره از موجودی کم می‌شوند." else "با ابطال، کالاها به موجودی برمی‌گردند. مطمئن هستید؟", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
             if (!s.voided) TextButton(onClick = { if (confirm) { vm.voidSale(s.id); onDismiss() } else confirm = true }) {
-                Text(if (confirm) "بله، ابطال شود" else "ابطال فاکتور", color = MaterialTheme.colorScheme.error)
+                Text(if (confirm) "بله، ابطال شود" else if (s.isReturn) "ابطال مرجوعی" else "ابطال فاکتور", color = MaterialTheme.colorScheme.error)
             }
         },
         dismissButton = {

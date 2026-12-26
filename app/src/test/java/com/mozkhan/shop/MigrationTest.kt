@@ -13,6 +13,7 @@ import com.mozkhan.shop.data.MIGRATION_8_9
 import com.mozkhan.shop.data.MIGRATION_9_10
 import com.mozkhan.shop.data.MIGRATION_10_11
 import com.mozkhan.shop.data.MIGRATION_11_12
+import com.mozkhan.shop.data.MIGRATION_12_13
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -199,9 +200,16 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate12To13_addsTheEmptyLedger() {
+        helper.createDatabase("mig1213.db", 12).close()
+        val m = helper.runMigrationsAndValidate("mig1213.db", 13, true, MIGRATION_12_13)
+        m.query("SELECT COUNT(*) FROM records").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
+    }
+
+    @Test
     fun versionConstantMatchesDatabase() {
         // AppDb.VERSION drives the pre-migration safety copy: it must follow the @Database version
-        assertEquals(12, AppDb.VERSION)
+        assertEquals(13, AppDb.VERSION)
     }
 
     @Test

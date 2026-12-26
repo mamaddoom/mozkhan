@@ -42,7 +42,7 @@ import com.mozkhan.shop.util.Jalali
 private const val DAY = 86_400_000L
 
 /** Expected cash in the drawer: what it started with, plus cash sales and debts collected, minus expenses paid from it. */
-fun expectedCash(opening: Long, d: Repo.CashDay): Long = opening + d.cashSales + d.received - d.expenses
+fun expectedCash(opening: Long, d: Repo.CashDay): Long = opening + d.cashSales + d.received - d.expenses + d.other
 
 /**
  * End-of-day cash count. Shows what SHOULD be in the drawer for the day, the user types what IS there, and the
@@ -95,6 +95,7 @@ fun CashCloseScreen(vm: MainVm, onBack: () -> Unit) {
                         SumRow("+ فروش نقدی", Fmt.money(d.cashSales, cur))
                         SumRow("+ دریافتی از نسیه", Fmt.money(d.received, cur))
                         SumRow("− هزینه‌ها", Fmt.money(d.expenses, cur))
+                        if (d.other != 0L) SumRow(if (d.other > 0) "+ واریز و پرداخت‌های دیگر" else "− برداشت و پرداخت تأمین‌کننده", Fmt.money(kotlin.math.abs(d.other), cur))
                         HorizontalDivider()
                         SumRow("باید در صندوق باشد", Fmt.money(expected, cur), MaterialTheme.colorScheme.primary)
                     }

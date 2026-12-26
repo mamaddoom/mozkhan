@@ -37,6 +37,7 @@ fun InventoryScreen(vm: MainVm, onBack: () -> Unit, onEdit: (String) -> Unit) {
     val cur by vm.currency.collectAsState()
     val d by vm.inventory.collectAsState()
     var query by remember { mutableStateOf("") }
+    val minMargin by vm.prefs.minMargin.collectAsState()
     val q = Fmt.normalize(query).trim()
     val shown = d.list.filter { it.matches(q) }
 
@@ -98,6 +99,11 @@ fun InventoryScreen(vm: MainVm, onBack: () -> Unit, onEdit: (String) -> Unit) {
         if (d.dead.isNotEmpty()) {
             item { SectionTitle("کالاهای راکد (در این بازه نفروخته‌اند)") }
             items(d.dead, key = { "d" + it.id }) { p -> StockRow(p, cur, onEdit) }
+        }
+        val thin = d.list.filter { com.mozkhan.shop.util.marginWarning(it.buyPrice, it.sellPrice, minMargin) != null && it.sellable }
+        if (thin.isNotEmpty()) {
+            item { SectionTitle("کالاهای ضررده یا کم‌سود") }
+            items(thin, key = { "t" + it.id }) { p -> StockRow(p, cur, onEdit) }
         }
         item { SectionTitle("همهٔ کالاها") }
         item {

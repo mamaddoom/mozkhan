@@ -63,7 +63,11 @@ class PurchasePayState {
 
     private fun chequePart(total: Long) = if (method == PayMethods.MIX) amounts[PayMethods.CHEQUE] ?: 0 else if (method == PayMethods.CHEQUE) total else 0
 
-    fun valid(total: Long): Boolean {
+    /** what stays owed to the supplier */
+    private fun creditPart(total: Long) = if (method == PayMethods.MIX) amounts[PayMethods.CREDIT] ?: 0 else if (method == PayMethods.CREDIT) total else 0
+
+    fun valid(total: Long, supplier: String): Boolean {
+        if (creditPart(total) > 0 && supplier.isBlank()) return false
         if (method == PayMethods.MIX && (amounts.values.sum() != total || amounts.values.any { it < 0 })) return false
         if (chequePart(total) <= 0) return true
         return if (chequeNew) number.isNotBlank() && (method == PayMethods.MIX || (chequeAmount ?: total) > 0) else pickedId != null
@@ -91,8 +95,10 @@ fun rememberPurchasePay() = remember { PurchasePayState() }
 /** Cash, the shop's other methods, cheque or a split of them — the same block in every purchase form. */
 @Composable
 fun PurchasePaySection(state: PurchasePayState, total: Long, methods: List<PayMethod>, cheques: List<Cheque>, cur: Currency) {
-    // credit ("نسیه") belongs to customers, not to purchases
-    val plain = methods.filter { it.enabled && it.id != PayMethods.CREDIT && it.id != PayMethods.MIX } + PayMethod(PayMethods.CHEQUE, "چک")
+    // here credit means the shop owes the supplier
+    val plain = methods.filter { it.enabled && it.id != PayMethods.CREDIT && it.id != PayMethods.MIX } +
+        PayMethod(PayMethods.CHEQUE, "چک") + PayMethod(PayMethods.CREDIT, "نسیه (بدهی ما)")
+
     val open = cheques.filter { it.status == "PENDING" }
     var pickOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -102,6 +108,8 @@ fun PurchasePaySection(state: PurchasePayState, total: Long, methods: List<PayMe
                 FilterChip(state.method == m.id, { state.method = m.id }, label = { Text(m.name) })
             }
         }
+        if (state.method == PayMethods.CREDIT || (state.method == PayMethods.MIX && (state.amounts[PayMethods.CREDIT] ?: 0) > 0))
+            Text("برای نسیه، نام تأمین‌کننده را بالا بنویسید؛ مانده در «تأمین‌کنندگان» دیده می‌شود.", style = MaterialTheme.typography.bodySmall)
         if (state.method == PayMethods.MIX) SplitFields(plain, state.amounts, total, cur)
         val chequeUsed = state.method == PayMethods.CHEQUE || (state.method == PayMethods.MIX && (state.amounts[PayMethods.CHEQUE] ?: 0) > 0)
         if (chequeUsed) {

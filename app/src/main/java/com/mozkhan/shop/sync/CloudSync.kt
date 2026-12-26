@@ -527,7 +527,7 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
 
     private fun fa(name: String) = when (name) {
         PRODUCTS -> "کالاها"; MOVES -> "حرکت انبار"; DOCS -> "اسناد انبار"; SALES -> "فاکتورها"; ITEMS -> "اقلام فاکتور"
-        EXPENSES -> "هزینه‌ها"; CUSTOMERS -> "مشتریان"; PAYMENTS -> "دریافتی‌ها"; RECIPES -> "دستور ساخت"; CHEQUES -> "چک‌ها"; CLOSES -> "بستن صندوق"; else -> name
+        EXPENSES -> "هزینه‌ها"; CUSTOMERS -> "مشتریان"; PAYMENTS -> "دریافتی‌ها"; RECIPES -> "دستور ساخت"; CHEQUES -> "چک‌ها"; CLOSES -> "بستن صندوق"; RECORDS -> "دفتر رویدادها"; else -> name
     }
 
     /** Queues every local row that the cloud lacks, has in an older version, or does not know to be voided/deleted yet. */
@@ -546,6 +546,7 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
             RECIPES -> pick(db.recipes().all(), { it.id }, { it.updatedAt }, { it.deleted })
             CHEQUES -> pick(db.cheques().all(), { it.id }, { it.updatedAt }, { it.deleted })
             CLOSES -> pick(db.cash().all(), { it.id }, { it.updatedAt }, { it.deleted })
+            RECORDS -> pick(db.records().all(), { it.id }, { it.updatedAt }, { it.deleted })
             else -> emptyList()
         }
         enqueue(name, ids)
@@ -573,6 +574,8 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
                 { x, f, t -> x.copy(deleted = f, updatedAt = t) }, { db.cheques().upsertAll(it) })
             CLOSES -> applyLww(CLOSES, parse { toClose() }, { db.cash().get(it) }, { it.id }, { it.updatedAt }, { it.deleted },
                 { x, f, t -> x.copy(deleted = f, updatedAt = t) }, { db.cash().upsertAll(it) })
+            RECORDS -> applyLww(RECORDS, parse { toRec() }, { db.records().get(it) }, { it.id }, { it.updatedAt }, { it.deleted },
+                { x, f, t -> x.copy(deleted = f, updatedAt = t) }, { db.records().upsertAll(it) })
         }
     }
 
@@ -673,12 +676,13 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
         RECIPES -> db.recipes().itemsIn(ids).associate { it.id to it.toMap() }
         CHEQUES -> db.cheques().chequesIn(ids).associate { it.id to it.toMap() }
         CLOSES -> db.cash().closesIn(ids).associate { it.id to it.toMap() }
+        RECORDS -> db.records().recordsIn(ids).associate { it.id to it.toMap() }
         else -> emptyMap()
     }
 
     companion object {
         /** 4: documents carry `srv` (server write time) for incremental download; older apps must update */
-        const val SCHEMA = 6
+        const val SCHEMA = 7
 
         const val PRODUCTS = "products"
         const val MOVES = "moves"
@@ -691,8 +695,9 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
         const val RECIPES = "recipes"
         const val CHEQUES = "cheques"
         const val CLOSES = "closes"
+        const val RECORDS = "records"
 
-        internal val COLLECTIONS = listOf(PRODUCTS, CUSTOMERS, SALES, ITEMS, MOVES, DOCS, EXPENSES, PAYMENTS, RECIPES, CHEQUES, CLOSES)
+        internal val COLLECTIONS = listOf(PRODUCTS, CUSTOMERS, SALES, ITEMS, MOVES, DOCS, EXPENSES, PAYMENTS, RECIPES, CHEQUES, CLOSES, RECORDS)
 
         /** documents per Firestore batch (the hard limit is 500) */
         private const val BATCH = 400
@@ -877,4 +882,12 @@ internal fun com.mozkhan.shop.data.CashClose.toMap(): Map<String, Any?> = mapOf(
 internal fun Map<String, Any?>.toClose() = com.mozkhan.shop.data.CashClose(
     s("id"), l("day"), l("opening"), l("cashSales"), l("received"), l("expenses"), l("expected"), l("counted"), s("note"), s("deviceName"),
     l("ts"), b("deleted"), l("updatedAt", l("ts")),
+).also { require(it.id.isNotEmpty()) }
+
+internal fun com.mozkhan.shop.data.Rec.toMap(): Map<String, Any?> = mapOf(
+    "id" to id, "type" to type, "title" to title, "party" to party, "amount" to amount, "ts" to ts, "extra" to extra, "deleted" to deleted, "updatedAt" to updatedAt,
+)
+
+internal fun Map<String, Any?>.toRec() = com.mozkhan.shop.data.Rec(
+    s("id"), s("type"), s("title"), s("party"), l("amount"), l("ts"), s("extra"), b("deleted"), l("updatedAt"),
 ).also { require(it.id.isNotEmpty()) }

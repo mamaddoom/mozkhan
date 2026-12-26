@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
@@ -54,6 +55,7 @@ data class ShopDraft(
 /** Purchases are entered from the issued requests; ticked rows are recorded (stock and prices are updated). */
 @Composable
 fun ShoppingScreen(vm: MainVm, onBack: () -> Unit, onNewRequest: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val cur by vm.currency.collectAsState()
     val all by vm.allProducts.collectAsState()
     val methods by vm.prefs.payMethods.collectAsState()
@@ -70,7 +72,10 @@ fun ShoppingScreen(vm: MainVm, onBack: () -> Unit, onNewRequest: () -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "head") {
-            ScreenHeader("لیست خرید", onBack) { TextButton(onClick = onNewRequest) { Text("+ درخواست جدید") } }
+            ScreenHeader("لیست خرید", onBack) {
+                if (list.isNotEmpty()) IconButton(onClick = { shareText(context, shoppingText(list)) }) { Icon(Icons.Filled.Share, "ارسال لیست") }
+                TextButton(onClick = onNewRequest) { Text("+ درخواست جدید") }
+            }
         }
         if (list.isEmpty()) item(key = "empty") {
             EmptyState(Icons.Filled.Checklist, "درخواست خرید بازی نیست", "از «چک‌لیست خرید» درخواست خرید صادر کنید.")
@@ -82,6 +87,7 @@ fun ShoppingScreen(vm: MainVm, onBack: () -> Unit, onNewRequest: () -> Unit) {
                         "درخواست " + (if (ts > 0) Jalali.dateTime(ts) else "") + " • " + Fmt.digits("${rows.size}") + " کالا",
                         style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
                     )
+                    IconButton(onClick = { shareText(context, shoppingText(rows)) }) { Icon(Icons.Filled.Share, "ارسال این درخواست") }
                     TextButton(onClick = { rows.forEach { vm.shopDrafts[it.id] = (vm.shopDrafts[it.id] ?: ShopDraft()).copy(bought = true) } }) { Text("همه خریده شد") }
                 }
             }
@@ -96,7 +102,7 @@ fun ShoppingScreen(vm: MainVm, onBack: () -> Unit, onNewRequest: () -> Unit) {
                     PurchasePaySection(pay, boughtTotal, methods, cheques, cur)
                     Button(
                         onClick = { confirm = true },
-                        enabled = lines().all { it.second.valid } && pay.valid(boughtTotal),
+                        enabled = lines().all { it.second.valid } && pay.valid(boughtTotal, supplier),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("ثبت خرید " + Fmt.digits(bought.size.toString()) + " کالا") }
                 }
@@ -165,13 +171,14 @@ private fun ListRow(vm: MainVm, p: ProductWithStock, cur: Currency) {
                     val sellPer = if (d.byBox) "هر عدد" else per
                     MoneyField("قیمت فروش ($sellPer)", d.sell ?: p.sellPrice, cur, { v -> edit { it.copy(sell = v) } }, Modifier.fillMaxWidth())
                     if (p.hasBox) MoneyField("قیمت فروش باکس", d.boxSell ?: p.boxSellPrice, cur, { v -> edit { it.copy(boxSell = v) } }, Modifier.fillMaxWidth())
-                    if ((d.sell ?: p.sellPrice) in 1 until line.newBuy) Text(
-                        "قیمت فروش کمتر از قیمت خرید است.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-                    )
+                    MarginWarning(line.newBuy, d.sell ?: p.sellPrice, vm.prefs.minMargin.collectAsState().value)
                 }
                 Text("مبلغ: " + Fmt.money(line.total, cur), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
     }
 }
+
+/** The list as a plain message for the supplier: names and quantities only, never prices. */
+fun shoppingText(list: List<ProductWithStock>): String =
+    "لیست خرید\n" + list.joinToString("\n") { "• " + it.name + " — " + Fmt.qtyOf(it.listQty, it.unit) }

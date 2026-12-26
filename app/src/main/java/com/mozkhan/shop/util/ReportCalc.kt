@@ -71,7 +71,7 @@ data class CatRow(val category: String, val revenue: Long, val profit: Long)
  * so every filter (category / product / date) still adds up to the real invoice totals.
  */
 object ReportCalc {
-    private fun factor(r: ItemRow) = if (r.saleSubtotal > 0) r.saleTotal.toDouble() / r.saleSubtotal else 1.0
+    private fun factor(r: ItemRow) = if (r.saleSubtotal != 0L) r.saleTotal.toDouble() / r.saleSubtotal else 1.0
     fun revenueOf(r: ItemRow): Double = r.qty * r.unitPrice * factor(r)
     fun costOf(r: ItemRow): Double = r.qty * r.unitCost
 
@@ -81,12 +81,12 @@ object ReportCalc {
     fun totals(rows: List<ItemRow>): Agg {
         var rev = 0.0; var cost = 0.0
         val sales = HashSet<String>()
-        for (r in rows) { rev += revenueOf(r); cost += costOf(r); sales.add(r.saleId) }
+        for (r in rows) { rev += revenueOf(r); cost += costOf(r); if (r.qty > 0) sales.add(r.saleId) }
         return Agg(Math.round(rev), Math.round(cost), sales.size)
     }
 
     fun top(rows: List<ItemRow>, limit: Int): List<TopProduct> =
-        rows.groupBy { it.productId }.map { (id, list) ->
+        rows.groupBy { it.productId }.filterValues { l -> l.sumOf { it.qty } > 0.0 }.map { (id, list) ->
             TopProduct(id, list.first().name.removeSuffix(" (باکس)"), list.sumOf { it.qty }, list.first().isWeight,
                 list.sumOf { revenueOf(it) }, list.sumOf { costOf(it) })
         }.sortedWith(compareByDescending<TopProduct> { if (it.isWeight) it.qty / 1000.0 else it.qty }.thenByDescending { it.revenue }).take(limit)
@@ -119,5 +119,22 @@ object ReportCalc {
             prof[i] += rv - costOf(r)
         }
         return rev.map { Math.round(it) } to prof.map { Math.round(it) }
+    }
+}
+
+/** How many invoices and how much money fell into one hour of the day / day of the week. */
+data class BusySlot(val index: Int, val count: Int, val revenue: Long)
+
+object Busy {
+    /** [sales] = (time, total) of live invoices that are not returns. Hours 0..23; only hours with sales. */
+    fun byHour(sales: List<Pair<Long, Long>>): List<BusySlot> = slots(sales) { it.get(Calendar.HOUR_OF_DAY) }
+
+    /** 0 = Saturday .. 6 = Friday */
+    fun byWeekday(sales: List<Pair<Long, Long>>): List<BusySlot> = slots(sales) { it.get(Calendar.DAY_OF_WEEK) % 7 }
+
+    private fun slots(sales: List<Pair<Long, Long>>, key: (Calendar) -> Int): List<BusySlot> {
+        val cal = Calendar.getInstance()
+        return sales.groupBy { cal.timeInMillis = it.first; key(cal) }
+            .map { (k, l) -> BusySlot(k, l.size, l.sumOf { it.second }) }.sortedBy { it.index }
     }
 }

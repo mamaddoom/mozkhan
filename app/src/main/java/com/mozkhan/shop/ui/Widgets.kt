@@ -67,3 +67,10 @@ fun QtyStepper(onPlus: () -> Unit, onMinus: () -> Unit, content: @Composable Row
         FilledTonalIconButton(onClick = onMinus) { Icon(Icons.Filled.Remove, "کمتر") }
     }
 }
+
+@Composable
+fun MarginWarning(buy: Long, sell: Long, minPercent: Int) {
+    com.mozkhan.shop.util.marginWarning(buy, sell, minPercent)?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+}

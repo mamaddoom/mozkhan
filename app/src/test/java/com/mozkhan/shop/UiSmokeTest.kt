@@ -14,6 +14,7 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -102,7 +103,7 @@ class UiSmokeTest {
         for (t in listOf("فروش", "کالاها", "فاکتورها", "خانه", "بیشتر")) tab(t)
         val items = listOf(
             "گزارش‌ها", "چک‌لیست خرید", "لیست خرید", "کافه", "نسیه و مشتریان", "بستن صندوق", "فروش دانه‌ای",
-            "گزارش انبار", "خروج از انبار", "چک‌ها", "پیشنهاد خرید", "تنظیمات",
+            "تأمین‌کنندگان", "تقویم سررسید", "هزینهٔ ماهانه و برداشت", "گزارش انبار", "خروج از انبار", "چک‌ها", "پیشنهاد خرید", "تنظیمات",
         )
         for (item in items) {
             tab("بیشتر")
@@ -148,5 +149,63 @@ class UiSmokeTest {
         ui.onNode(hasText("ترکیبی") and isSelectable()).performSemanticsAction(SemanticsActions.OnClick)
         ui.waitForIdle()
         check(shown("بقیه")) { "split missing: cart=" + vm.cart.value.size + " sheet=" + shown("تسویه فاکتور") + " chip=" + shown("ترکیبی") }
+    }
+
+    @Test fun cartIsPutAsideAndBroughtBack() {
+        val vm = start()
+        ui.runOnUiThread { vm.addToCart(vm.allProducts.value.first { it.id == "b" }, 2.0) }
+        tab("فروش")
+        click("معلق")
+        check(vm.cart.value.isEmpty() && vm.held.value.size == 1)
+        ui.onNode(hasText("•", substring = true) and isSelectable()).performSemanticsAction(SemanticsActions.OnClick) // the held chip
+        ui.waitForIdle()
+        assertEquals(2.0, vm.cart.value.single().qty, 0.0)
+        check(vm.held.value.isEmpty())
+    }
+
+    @Test fun reportTabsForBusyHoursAndEventsOpen() {
+        start()
+        tab("بیشتر")
+        click("گزارش‌ها")
+        click("شلوغی")
+        click("رویدادها")
+        check(shown("رویداد"))
+    }
+
+    @Test fun anInvoiceIsReturnedFromTheInvoicesTab() {
+        val vm = start()
+        ui.runOnUiThread { vm.addToCart(vm.allProducts.value.first { it.id == "b" }, 2.0); vm.checkout("CASH", null) {} }
+        await { vm.allProducts.value.first { it.id == "b" }.stock == 18.0 }
+        tab("فاکتورها")
+        await { shown("+") }
+        ui.onAllNodesWithText("+", substring = true).onFirst().performClick()
+        ui.waitForIdle()
+        ui.onNodeWithText("مرجوعی کالا").performClick()
+        await { shown("حداکثر") }
+        ui.onAllNodesWithText("همه").onLast().performSemanticsAction(SemanticsActions.OnClick) // the one in the dialog
+        ui.onNodeWithText("ثبت مرجوعی").performClick()
+        await { vm.allProducts.value.first { it.id == "b" }.stock == 20.0 }
+    }
+
+    // Dialogs holding a text field never go idle under Robolectric, so entries are made through the view model here
+    @Test fun moneyCalendarAndSupplierScreensShowWhatWasRecorded() {
+        val vm = start()
+        ui.runOnUiThread {
+            vm.addRecurring("اجاره", 5_000, 28)
+            vm.addRecord("SUPPLIER_DEBT", "", "پخش نمونه", 700)
+        }
+        tab("بیشتر")
+        click("هزینهٔ ماهانه و برداشت")
+        await { shown("اجاره") }
+        back()
+        tab("بیشتر")
+        click("تقویم سررسید")
+        check(shown("این ماه"))
+        back()
+        tab("بیشتر")
+        click("تأمین‌کنندگان")
+        await { shown("پخش نمونه") }
+        click("پخش نمونه")
+        check(shown("بدهی ما"))
     }
 }

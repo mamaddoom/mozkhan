@@ -50,3 +50,11 @@ object Shopping {
     /** "2" or "1.5" for an input field */
     fun plain(v: Double): String = java.math.BigDecimal(v).setScale(3, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 }
+
+/** What is wrong with selling at [sell] something bought at [buy] (both for the same unit); null = fine. */
+fun marginWarning(buy: Long, sell: Long, minPercent: Int): String? = when {
+    buy <= 0 || sell <= 0 -> null
+    sell < buy -> "قیمت فروش کمتر از قیمت خرید است؛ با هر فروش ضرر می‌کنید."
+    (sell - buy) * 100 < buy * minPercent -> "سود این کالا کمتر از " + Fmt.digits("$minPercent") + "٪ است."
+    else -> null
+}

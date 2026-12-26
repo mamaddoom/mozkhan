@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mozkhan.shop.data.Sale
+import com.mozkhan.shop.data.isReturn
 import com.mozkhan.shop.util.Fmt
 import com.mozkhan.shop.util.Jalali
 import kotlinx.coroutines.delay
@@ -102,7 +103,7 @@ fun InvoicesScreen(vm: MainVm) {
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (s.voided) Pill("ابطال‌شده", MaterialTheme.colorScheme.error) else Pill("+" + Fmt.moneyShort(s.total - s.cost, cur), MaterialTheme.extra.profit)
+                    if (s.voided) Pill("ابطال‌شده", MaterialTheme.colorScheme.error) else if (s.isReturn) Pill("مرجوعی", MaterialTheme.colorScheme.error) else Pill("+" + Fmt.moneyShort(s.total - s.cost, cur), MaterialTheme.extra.profit)
                 }
             }
         }

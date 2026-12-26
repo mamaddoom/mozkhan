@@ -116,6 +116,7 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var shareSale by remember { mutableStateOf<com.mozkhan.shop.data.Sale?>(null) }
     val scope = rememberCoroutineScope()
+    val held by vm.held.collectAsState()
     val sellList = androidx.compose.foundation.lazy.rememberLazyListState()
     // recomposes the overlay text when the image model finishes loading (or fails)
     val modelVer by com.mozkhan.shop.ml.ImageFingerprint.changes.collectAsState()
@@ -302,8 +303,12 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
                         Text("فاکتور", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                         // a free amount: with goods in the invoice or without any
                         TextButton(onClick = { showCustom = true; vm.touch() }) { Icon(Icons.Filled.Edit, null, Modifier.size(16.dp)); Spacer(Modifier.size(4.dp)); Text("مبلغ دلخواه") }
+                        if (cart.isNotEmpty()) TextButton(onClick = { vm.holdCart() }) { Text("معلق") }
                         if (cart.isNotEmpty()) TextButton(onClick = vm::clearCart) { Text("خالی کردن", color = MaterialTheme.colorScheme.error) }
                     }
+                }
+                if (held.isNotEmpty()) item(key = "held") {
+                    HeldRow(held, cur, onResume = { id -> if (vm.resumeCart(id) > 0) scope.launch { snack.showSnackbar("بعضی کالاها دیگر وجود ندارند") } }, onDrop = vm::dropHeld)
                 }
                 if (cart.isEmpty()) item(key = "empty") {
                     EmptyState(Icons.Filled.AddShoppingCart, "فاکتور خالی است", "بارکد کالا را اسکن کنید یا از جستجو و دسترسی سریع انتخاب کنید.")

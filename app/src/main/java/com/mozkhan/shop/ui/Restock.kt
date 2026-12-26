@@ -40,6 +40,7 @@ fun RestockDialog(
     p: ProductWithStock, cur: Currency, askSell: Boolean,
     cheques: List<Cheque> = emptyList(),
     methods: List<com.mozkhan.shop.util.PayMethod> = com.mozkhan.shop.util.PayMethods.defaults,
+    minMargin: Int = 5,
     onDismiss: () -> Unit,
     onSubmit: (qtyBase: Double, unitCost: Double, newBuy: Long, newSell: Long?, newBoxBuy: Long?, newBoxSell: Long?, supplier: String, pay: ChequeChoice?) -> Unit,
 ) {
@@ -94,10 +95,7 @@ fun RestockDialog(
                 PurchasePaySection(pay, total, methods, cheques, cur)
                 if (askSell && price > 0) {
                     val newBuy = if (boxed) price.toDouble() / size else price.toDouble()
-                    if (sell in 1 until Math.round(newBuy)) Text(
-                        "قیمت فروش کمتر از قیمت خرید جدید است؛ با هر فروش ضرر می‌کنید.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-                    )
+                    MarginWarning(Math.round(newBuy), sell, minMargin)
                 }
                 if (qtyBase > 0) Text(
                     "مبلغ این خرید: " + Fmt.money(total, cur) + "\nموجودی پس از خرید: " + Fmt.qtyOf(p.stock + qtyBase, p.unit),
@@ -106,7 +104,7 @@ fun RestockDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = qtyBase > 0 && price > 0 && !sent && pay.valid(total), onClick = {
+            TextButton(enabled = qtyBase > 0 && price > 0 && !sent && pay.valid(total, supplier), onClick = {
                 if (sent) return@TextButton
                 sent = true
                 val newBuy = if (boxed) Math.round(price.toDouble() / size) else price

@@ -85,6 +85,8 @@ interface StockDao {
     @Query("SELECT * FROM stock_moves WHERE id IN (:ids)")
     suspend fun movesIn(ids: List<String>): List<StockMove>
 
+    @Query("SELECT * FROM stock_docs WHERE kind = 'PURCHASE'") fun observePurchaseDocs(): Flow<List<StockDoc>>
+
     @Query("SELECT * FROM stock_docs WHERE id IN (:ids)")
     suspend fun docsIn(ids: List<String>): List<StockDoc>
 
@@ -155,7 +157,7 @@ interface SaleDao {
     @Query("SELECT * FROM sale_items WHERE id IN (:ids)") suspend fun itemsIn(ids: List<String>): List<SaleItem>
 
     @Query(
-        """SELECT COUNT(*) AS count, COALESCE(SUM(total),0) AS revenue, COALESCE(SUM(cost),0) AS cost
+        """SELECT COALESCE(SUM(CASE WHEN note LIKE 'RET:%' THEN 0 ELSE 1 END),0) AS count, COALESCE(SUM(total),0) AS revenue, COALESCE(SUM(cost),0) AS cost
            FROM sales WHERE voided = 0 AND ts BETWEEN :from AND :to"""
     )
     fun observeTotals(from: Long, to: Long): Flow<Totals>
@@ -165,7 +167,7 @@ interface SaleDao {
                   SUM(i.qty * i.unitPrice) AS revenue, SUM(i.qty * i.unitCost) AS cost
            FROM sale_items i JOIN sales s ON s.id = i.saleId
            WHERE s.voided = 0 AND s.ts BETWEEN :from AND :to
-           GROUP BY i.productId ORDER BY (CASE WHEN i.isWeight = 1 THEN SUM(i.qty) / 1000.0 ELSE SUM(i.qty) END) DESC, revenue DESC LIMIT :limit"""
+           GROUP BY i.productId HAVING SUM(i.qty) > 0 ORDER BY (CASE WHEN i.isWeight = 1 THEN SUM(i.qty) / 1000.0 ELSE SUM(i.qty) END) DESC, revenue DESC LIMIT :limit"""
     )
     fun observeTop(from: Long, to: Long, limit: Int): Flow<List<TopProduct>>
 
@@ -204,6 +206,8 @@ interface SaleDao {
     suspend fun pageTotals(from: Long, to: Long, pay: String, withVoided: Int, q: String, amount: Long): Totals
 
     /** changes whenever an invoice is added, cancelled or arrives from another phone: the open list reloads itself */
+    @Query("SELECT * FROM sales WHERE note = :note") suspend fun returnsOf(note: String): List<Sale>
+
     @Query("SELECT COALESCE(MAX(updatedAt),0) + COUNT(*) FROM sales")
     fun observeVersion(): Flow<Long>
 }
@@ -336,9 +340,9 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
 @Database(
     entities = [
         Product::class, StockMove::class, StockDoc::class, Sale::class, SaleItem::class,
-        Expense::class, Customer::class, CreditPayment::class, RecipeItem::class, OutboxRow::class, Cheque::class, CashClose::class,
+        Expense::class, Customer::class, CreditPayment::class, RecipeItem::class, OutboxRow::class, Cheque::class, CashClose::class, Rec::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -352,15 +356,16 @@ abstract class AppDb : RoomDatabase() {
     abstract fun outbox(): OutboxDao
     abstract fun cheques(): ChequeDao
     abstract fun cash(): CashDao
+    abstract fun records(): RecordDao
 
     companion object {
         /** must always equal the @Database version above (drives the pre-migration backup copy in ShopApp) */
-        const val VERSION = 12
+        const val VERSION = 13
 
         fun create(ctx: Context): AppDb =
             Room.databaseBuilder(ctx, AppDb::class.java, "shop.db")
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                 // Only the throw-away v1 test database may ever be dropped. Never allow this for v2 or later.
                 .fallbackToDestructiveMigrationFrom(1)
                 .build()

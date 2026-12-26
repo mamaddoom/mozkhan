@@ -43,6 +43,15 @@ class Prefs(ctx: Context) {
         set(v) { sp.edit().putBoolean("auto_add", v).apply(); _autoAdd.value = v }
 
     /** Camera turns itself off after this many seconds without activity (battery). 0 = never. */
+    var heldCarts: String
+        get() = sp.getString("held_carts", "[]") ?: "[]"
+        set(v) { sp.edit().putString("held_carts", v).apply() }
+
+    private val _minMargin = MutableStateFlow(sp.getInt("min_margin", 5))
+    /** a sell price this close (percent) to the buy price is warned about */
+    val minMargin: StateFlow<Int> = _minMargin.asStateFlow()
+    fun setMinMargin(v: Int) { sp.edit().putInt("min_margin", v).apply(); _minMargin.value = v }
+
     private val _idle = MutableStateFlow(sp.getInt("camera_idle", 30))
     val cameraIdle: StateFlow<Int> = _idle.asStateFlow()
     fun setCameraIdle(v: Int) { sp.edit().putInt("camera_idle", v).apply(); _idle.value = v }

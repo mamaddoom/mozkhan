@@ -507,6 +507,7 @@ fun ProductEditScreen(
                     Text(if (w) "قیمت‌گذاری (هر $perUnit)" else "قیمت‌گذاری (هر عدد)", style = MaterialTheme.typography.titleSmall)
                     MoneyField(if (w) "قیمت خرید هر $perUnit" else "قیمت خرید", buy, cur, { buy = it; dirty = true }, Modifier.fillMaxWidth())
                     MoneyField(if (w) "قیمت فروش هر $perUnit" else "قیمت فروش", sell, cur, { sell = it; dirty = true }, Modifier.fillMaxWidth())
+                    MarginWarning(buy, sell, vm.prefs.minMargin.collectAsState().value)
                     if (w && (buy > 0 || sell > 0)) Text(
                         "هر ۱۰۰ " + (if (measure == Measure.VOLUME) "میلی‌لیتر" else "گرم") + ": خرید " + Fmt.money(buy / 10, cur, false) + " • فروش " + Fmt.money(sell / 10, cur) +
                             "   |   هر ۲۵۰: فروش " + Fmt.money(sell / 4, cur, false),
@@ -646,7 +647,7 @@ fun ProductEditScreen(
 
     if (restockOpen) live?.let { l ->
         RestockDialog(
-            l, cur, askSell = true, cheques = vm.cheques.collectAsState().value, methods = vm.prefs.payMethods.collectAsState().value, onDismiss = { restockOpen = false },
+            l, cur, askSell = true, cheques = vm.cheques.collectAsState().value, methods = vm.prefs.payMethods.collectAsState().value, onDismiss = { restockOpen = false }, minMargin = vm.prefs.minMargin.collectAsState().value,
         ) { qty, unitCost, newBuy, newSell, boxBuyN, boxSellN, supplier, pay ->
             vm.restock(l.id, qty, unitCost, newBuy, newSell, boxBuyN, boxSellN, supplier, pay?.existingId, pay?.newCheque, pay?.payment.orEmpty()) { reload++ }
         }

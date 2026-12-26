@@ -202,6 +202,11 @@ fun SettingsScreen(vm: MainVm, activity: Activity, onBack: () -> Unit) {
                     FilterChip(chDays == v, { prefs.setChequeDays(v) }, label = { Text(label) })
                 }
             }
+            Text("هشدار سود کم (قیمت فروش نزدیک به خرید)", style = MaterialTheme.typography.labelLarge)
+            val minMargin by prefs.minMargin.collectAsState()
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf(0, 5, 10, 15, 20)) { p -> FilterChip(minMargin == p, { prefs.setMinMargin(p) }, label = { Text(if (p == 0) "فقط ضرر" else com.mozkhan.shop.util.Fmt.digits("زیر $p٪")) }) }
+            }
             SwitchRow("هشدار کمبود موجودی", low, prefs::setLowAlert)
             Text(
                 "روزی یک بار (بین ۸ صبح تا ۱۰ شب) اعلان می‌آید؛ کمبود موجودی همچنین همان لحظه‌ای که با فروش به حداقل برسد. با زدن اعلان، صفحهٔ چک‌ها یا پیشنهاد خرید باز می‌شود.",

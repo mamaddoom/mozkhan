@@ -11,6 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.mozkhan.shop.ShopApp
+import com.mozkhan.shop.data.runRecurring
 import com.mozkhan.shop.data.Cheque
 import com.mozkhan.shop.data.ProductWithStock
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,7 @@ object Daily {
     }
 
     suspend fun run(app: ShopApp) {
+        runCatching { app.repo.runRecurring() }.onFailure { CrashLog.record(app, it, "RECURRING") }
         runCatching { remind(app) }.onFailure { CrashLog.record(app, it, "REMINDERS") }
         runCatching { if (app.prefs.autoBackup.value && app.prefs.lastBackup.value < Jalali.startOfDay(System.currentTimeMillis())) backup(app) }
             .onFailure { CrashLog.record(app, it, "AUTO-BACKUP") }

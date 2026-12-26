@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mozkhan.shop.data.CreditPayment
 import com.mozkhan.shop.data.Sale
+import com.mozkhan.shop.data.isReturn
 import com.mozkhan.shop.util.Currency
 import com.mozkhan.shop.util.Fmt
 import com.mozkhan.shop.util.Jalali
@@ -150,7 +151,16 @@ private fun CustomerDetail(vm: MainVm, c: CustomerDebt, cur: Currency, onBack: (
             }
         }
         item {
-            Button(onClick = { payOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("ثبت دریافتی از مشتری") }
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val shop by vm.prefs.shopName.collectAsState()
+            androidx.compose.foundation.layout.Column {
+                Button(onClick = { payOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("ثبت دریافتی از مشتری") }
+                if (c.debt > 0) {
+                    val message = debtMessage(c.customer.name, Fmt.money(c.debt, cur), shop)
+                    if (c.customer.phone.isNotBlank()) androidx.compose.material3.OutlinedButton(onClick = { openSms(context, c.customer.phone, message) }, modifier = Modifier.fillMaxWidth()) { Text("یادآوری با پیامک") }
+                    androidx.compose.material3.OutlinedButton(onClick = { shareText(context, message) }, modifier = Modifier.fillMaxWidth()) { Text("یادآوری با پیام‌رسان") }
+                }
+            }
         }
         item { SectionTitle("تراکنش‌ها") }
         if (tx.isEmpty()) item { Text("تراکنشی ثبت نشده", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -159,10 +169,10 @@ private fun CustomerDetail(vm: MainVm, c: CustomerDebt, cur: Currency, onBack: (
                 is SaleTx -> AppCard(onClick = { detail = t.s }) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("خرید نسیه", style = MaterialTheme.typography.titleSmall)
+                            Text(if (t.s.isReturn) "مرجوعی کالا" else "خرید نسیه", style = MaterialTheme.typography.titleSmall)
                             Text(Jalali.dateTime(t.s.ts), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text("+" + Fmt.money(com.mozkhan.shop.util.PayMethods.amount(t.s.payment, t.s.total, com.mozkhan.shop.util.PayMethods.CREDIT), cur), color = MaterialTheme.extra.warn, style = MaterialTheme.typography.titleSmall)
+                        Text((if (t.s.isReturn) "−" else "+") + Fmt.money(kotlin.math.abs(com.mozkhan.shop.util.PayMethods.amount(t.s.payment, t.s.total, com.mozkhan.shop.util.PayMethods.CREDIT)), cur), color = MaterialTheme.extra.warn, style = MaterialTheme.typography.titleSmall)
                     }
                 }
                 is PayTx -> AppCard {
@@ -247,3 +257,6 @@ fun SaleLinesDialog(vm: MainVm, s: Sale, cur: Currency, onDismiss: () -> Unit) {
         dismissButton = { TextButton(onClick = { share = true }) { Text("اشتراک فاکتور") } },
     )
 }
+
+fun debtMessage(name: String, amount: String, shop: String) =
+    "سلام $name عزیز، مانده‌حساب شما در $shop مبلغ $amount است. سپاس."
