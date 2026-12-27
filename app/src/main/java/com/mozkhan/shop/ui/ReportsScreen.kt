@@ -1,6 +1,7 @@
 package com.mozkhan.shop.ui
 
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -16,13 +17,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,7 +47,6 @@ fun ReportsScreen(vm: MainVm) {
     val cur by vm.currency.collectAsState()
     val r by vm.report.collectAsState()
 
-    var addExpense by remember { mutableStateOf(false) }
     var section by remember { mutableStateOf(0) } // 0 = sales and profit, 1 = purchases
     var purchaseQuery by remember { mutableStateOf("") }
     var linkAsk by remember { mutableStateOf<PurchaseRow?>(null) }
@@ -57,7 +54,6 @@ fun ReportsScreen(vm: MainVm) {
     val events by vm.events.collectAsState()
     val salesOnly by vm.prefs.salesOnly.collectAsState()
     var voidAsk by remember { mutableStateOf<PurchaseRow?>(null) }
-    var expenseAsk by remember { mutableStateOf<com.mozkhan.shop.data.Expense?>(null) }
 
     val t = r.agg
     val gross = t.profit
@@ -114,6 +110,7 @@ fun ReportsScreen(vm: MainVm) {
             AppCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("جریان نقدی", style = MaterialTheme.typography.titleSmall)
+                    Text("فروش و سود هم مثل نقدینگی، مبلغ نسیه را روزی حساب می‌کنند که تسویه می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     SumRow("فروش نقد و کارتی + دریافتی نسیه", Fmt.money(r.cashIn, cur))
                     SumRow("− خرید کالا و مواد", Fmt.money(r.purchases, cur), MaterialTheme.extra.warn)
                     SumRow("− هزینه‌ها", Fmt.money(r.expenses, cur), MaterialTheme.extra.warn)
@@ -129,7 +126,7 @@ fun ReportsScreen(vm: MainVm) {
         if (!filtered && byPay.isNotEmpty()) item {
             AppCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("فروش به تفکیک روش پرداخت", style = MaterialTheme.typography.titleSmall)
+                    Text("فاکتورهای این بازه به تفکیک روش پرداخت", style = MaterialTheme.typography.titleSmall)
                     byPay.forEach { (k, v) -> SumRow(payFa(k) + Fmt.digits(" (${v.first} فاکتور)"), Fmt.money(v.second, cur)) }
                 }
             }
@@ -182,21 +179,17 @@ fun ReportsScreen(vm: MainVm) {
             }
         }
         if (!filtered) {
-            item {
-                SectionTitle("هزینه‌ها") {
-                    TextButton(onClick = { addExpense = true }) { Icon(Icons.Filled.Add, null, Modifier.padding(end = 4.dp)); Text("ثبت هزینه") }
-                }
-            }
-            if (r.expenseList.isEmpty()) item { Text("هزینه‌ای در این بازه ثبت نشده (اجاره، قبض، حقوق، …)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // read only here: expenses are entered and removed in «هزینه‌ها و برداشت»
+            item { SectionTitle("هزینه‌ها") }
+            if (r.expenseList.isEmpty()) item { Text("هزینه‌ای در این بازه ثبت نشده. ثبت از «بیشتر ← هزینه‌ها و برداشت».", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(r.expenseList, key = { "e" + it.id }) { e ->
                 AppCard {
-                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(e.title, style = MaterialTheme.typography.titleSmall)
                             Text(Jalali.dateTime(e.ts), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text(Fmt.money(e.amount, cur), color = MaterialTheme.extra.warn, style = MaterialTheme.typography.titleSmall)
-                        IconButton(onClick = { expenseAsk = e }) { Icon(Icons.Filled.DeleteOutline, "حذف هزینه", tint = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
@@ -204,7 +197,6 @@ fun ReportsScreen(vm: MainVm) {
         }
     }
 
-    if (addExpense) ExpenseDialog(cur, { addExpense = false }) { title, amount -> vm.addExpense(title, amount) }
     linkAsk?.let { pr ->
         LinkChequeDialog(pr, cheques, cur, onDismiss = { linkAsk = null }) { id -> vm.linkPurchases(id, listOf(pr.docId)); linkAsk = null }
     }
@@ -215,15 +207,6 @@ fun ReportsScreen(vm: MainVm) {
             text = { Text("خرید «${pr.productName}» (" + Fmt.qtyOf(pr.qty, pr.unit) + "، " + Fmt.money(pr.cost, cur) + ") ابطال شود؟ همین مقدار از موجودی کم می‌شود.") },
             confirmButton = { TextButton(onClick = { vm.voidPurchase(pr.docId); voidAsk = null }) { Text("ابطال", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { voidAsk = null }) { Text("انصراف") } },
-        )
-    }
-    expenseAsk?.let { e ->
-        ImeAlertDialog(
-            onDismissRequest = { expenseAsk = null },
-            title = { Text("حذف هزینه") },
-            text = { Text("هزینهٔ «${e.title}» به مبلغ " + Fmt.money(e.amount, cur) + " حذف شود؟") },
-            confirmButton = { TextButton(onClick = { vm.deleteExpense(e); expenseAsk = null }) { Text("حذف", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { expenseAsk = null }) { Text("انصراف") } },
         )
     }
 }
@@ -241,25 +224,6 @@ fun Kpi(label: String, value: String, color: Color, modifier: Modifier) {
 }
 
 @Composable
-private fun ExpenseDialog(cur: Currency, onDismiss: () -> Unit, onOk: (String, Long) -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf(0L) }
-    var sent by remember { mutableStateOf(false) }
-    ImeAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("ثبت هزینه") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                AppField(title, { title = it }, "عنوان (اجاره، قبض، چای…)", Modifier.fillMaxWidth())
-                MoneyField("مبلغ", amount, cur, { amount = it }, Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = { TextButton(enabled = title.isNotBlank() && amount > 0 && !sent, onClick = { if (!sent) { sent = true; onOk(title, amount); onDismiss() } }) { Text("ثبت") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } },
-    )
-}
-
-@Composable
 internal fun SaleDetailDialog(vm: MainVm, s: Sale, cur: Currency, onDismiss: () -> Unit) {
     var share by remember { mutableStateOf(false) }
     if (share) { ShareInvoiceDialog(vm, s) { share = false }; return }
@@ -273,7 +237,8 @@ internal fun SaleDetailDialog(vm: MainVm, s: Sale, cur: Currency, onDismiss: () 
         onDismissRequest = onDismiss,
         title = { Text((if (s.isReturn) "مرجوعی " else "فاکتور ") + Jalali.dateTime(s.ts)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // a long invoice scrolls, so the payment and return buttons under it can always be reached
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items.forEach {
                     Row {
                         Text(it.name + " × " + Fmt.qty(it.qty, it.isWeight), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -286,9 +251,9 @@ internal fun SaleDetailDialog(vm: MainVm, s: Sale, cur: Currency, onDismiss: () 
                 if (!com.mozkhan.shop.util.PayMethods.isMix(s.payment)) SumRow("نحوهٔ پرداخت", payFa(s.payment))
                 if (com.mozkhan.shop.util.PayMethods.isMix(s.payment)) com.mozkhan.shop.util.PayMethods.parts(s.payment, s.total).forEach { (k, v) -> SumRow("پرداخت " + payFa(k), Fmt.money(v, cur)) }
                 if (s.deviceName.isNotBlank()) SumRow("فروشنده", s.deviceName)
-                if (!s.voided) Row {
-                    if (!s.isReturn) TextButton(onClick = { returning = true }) { Text("مرجوعی کالا") }
-                    TextButton(onClick = { repay = true }) { Text("تغییر پرداخت") }
+                if (!s.voided) {
+                    androidx.compose.material3.OutlinedButton(onClick = { repay = true }, modifier = Modifier.fillMaxWidth()) { Text("تغییر روش پرداخت") }
+                    if (!s.isReturn) androidx.compose.material3.OutlinedButton(onClick = { returning = true }, modifier = Modifier.fillMaxWidth()) { Text("مرجوعی کالا") }
                 }
                 if (confirm) Text(if (s.isReturn) "مرجوعی باطل شود؟ کالاها دوباره از موجودی کم می‌شوند." else "با ابطال، کالاها به موجودی برمی‌گردند. مطمئن هستید؟", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }

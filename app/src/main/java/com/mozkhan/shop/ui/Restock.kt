@@ -48,14 +48,14 @@ fun RestockDialog(
     val pay = rememberPurchasePay()
     var alt by remember { mutableStateOf(vm != null && p.id in vm.prefs.altUnits.value) }
     var qtyText by remember { mutableStateOf("") }
-    val boxPrice = if (p.boxBuyPrice > 0) p.boxBuyPrice else p.buyPrice * p.boxSize.coerceAtLeast(1)
+    val boxPrice = if (p.boxBuyPrice > 0) p.boxBuyPrice else p.buyPrice * Shopping.boxSize(p).coerceAtLeast(1)
     var price by remember { mutableStateOf(if (Shopping.boxMode(p, alt)) boxPrice else p.buyPrice) }
     var sell by remember { mutableStateOf(p.sellPrice) }
     var boxSell by remember { mutableStateOf(p.boxSellPrice) }
     var supplier by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(false) } // a double tap must not record the purchase twice
 
-    val size = p.boxSize.coerceAtLeast(1)
+    val size = Shopping.boxSize(p).coerceAtLeast(1)
     val boxed = Shopping.boxMode(p, alt)
     val qtyN = Fmt.parseDouble(qtyText)
     val qtyBase = qtyN * Shopping.unitFactor(p, alt)

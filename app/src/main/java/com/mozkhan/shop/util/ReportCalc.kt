@@ -72,8 +72,10 @@ data class CatRow(val category: String, val revenue: Long, val profit: Long)
  */
 object ReportCalc {
     private fun factor(r: ItemRow) = if (r.saleSubtotal != 0L) r.saleTotal.toDouble() / r.saleSubtotal else 1.0
-    fun revenueOf(r: ItemRow): Double = r.qty * r.unitPrice * factor(r)
-    fun costOf(r: ItemRow): Double = r.qty * r.unitCost
+    fun revenueOf(r: ItemRow): Double = r.qty * r.unitPrice * factor(r) * r.share
+    fun costOf(r: ItemRow): Double = r.qty * r.unitCost * r.share
+    /** goods that left the shop in this line (money received later is not goods) */
+    fun qtyOf(r: ItemRow): Double = if (r.later) 0.0 else r.qty
 
     fun filter(rows: List<ItemRow>, category: String?, dept: String? = null): List<ItemRow> =
         rows.filter { (category == null || it.category == category) && (dept == null || it.dept == dept) }
@@ -81,13 +83,13 @@ object ReportCalc {
     fun totals(rows: List<ItemRow>): Agg {
         var rev = 0.0; var cost = 0.0
         val sales = HashSet<String>()
-        for (r in rows) { rev += revenueOf(r); cost += costOf(r); if (r.qty > 0) sales.add(r.saleId) }
+        for (r in rows) { rev += revenueOf(r); cost += costOf(r); if (qtyOf(r) > 0) sales.add(r.saleId) }
         return Agg(Math.round(rev), Math.round(cost), sales.size)
     }
 
     fun top(rows: List<ItemRow>, limit: Int): List<TopProduct> =
-        rows.groupBy { it.productId }.filterValues { l -> l.sumOf { it.qty } > 0.0 }.map { (id, list) ->
-            TopProduct(id, list.first().name.removeSuffix(" (باکس)"), list.sumOf { it.qty }, list.first().isWeight,
+        rows.groupBy { it.productId }.filterValues { l -> l.sumOf { qtyOf(it) } > 0.0 }.map { (id, list) ->
+            TopProduct(id, list.first().name.removeSuffix(" (باکس)"), list.sumOf { qtyOf(it) }, list.first().isWeight,
                 list.sumOf { revenueOf(it) }, list.sumOf { costOf(it) })
         }.sortedWith(compareByDescending<TopProduct> { if (it.isWeight) it.qty / 1000.0 else it.qty }.thenByDescending { it.revenue }).take(limit)
 

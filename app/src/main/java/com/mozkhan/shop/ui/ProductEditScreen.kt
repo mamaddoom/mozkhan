@@ -254,7 +254,8 @@ fun ProductEditScreen(
         if (sell <= 0) { error = "قیمت فروش را وارد کنید"; return }
         if (code.isBlank()) { error = "کد کالا را وارد کنید"; return }
         val size = boxSize.toIntOrNull() ?: 0
-        if (hasBox && measure == Measure.PIECE && (size < 2 || boxSell <= 0)) { error = "برای باکس، تعداد داخل باکس و قیمت فروش باکس را وارد کنید"; return }
+        // without a sell price the box is only for buying; a box barcode means it is also sold
+        if (hasBox && measure == Measure.PIECE && (size < 2 || (boxSell <= 0 && boxCode.isNotBlank()))) { error = "برای باکس، تعداد داخل باکس (و برای فروش باکس، قیمت فروش آن) را وارد کنید"; return }
         val boxLoss = hasBox && measure == Measure.PIECE && boxBuy > 0 && boxSell in 1 until boxBuy
         if (!confirmedLowPrice && ((buy > 0 && sell < buy) || boxLoss)) { askLowPrice = true; return }
         saving = true

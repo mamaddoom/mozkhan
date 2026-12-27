@@ -21,6 +21,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 
@@ -76,12 +80,27 @@ fun QtyStepper(onPlus: () -> Unit, onMinus: () -> Unit, content: @Composable Row
 
 /** box / piece, or kilo / gram: the first one is the default. Nothing for goods with a single unit. */
 @Composable
-fun UnitChips(p: com.mozkhan.shop.data.ProductWithStock, alt: Boolean, onAlt: (Boolean) -> Unit) {
+fun UnitChips(p: com.mozkhan.shop.data.ProductWithStock, alt: Boolean, onSize: ((Int) -> Unit)? = null, onAlt: (Boolean) -> Unit) {
     val box = com.mozkhan.shop.util.Shopping.canBox(p)
     if (!box && !p.isWeight) return
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(!alt, { if (alt) onAlt(false) }, label = { Text(if (box) "باکس (" + com.mozkhan.shop.util.Fmt.digits("${p.boxSize}") + " عدد)" else "کیلو") })
+    val size = com.mozkhan.shop.util.Shopping.boxSize(p)
+    var editing by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(!alt, { if (alt) onAlt(false) }, label = { Text(if (box) "باکس (" + com.mozkhan.shop.util.Fmt.digits("$size") + " عدد)" else "کیلو") })
         FilterChip(alt, { if (!alt) onAlt(true) }, label = { Text(if (box) "عدد" else "گرم") })
+        // a box that is also sold has its own prices: its size is changed on the product page
+        if (box && !alt && !p.hasBox && onSize != null) androidx.compose.material3.TextButton(onClick = { editing = true }) { Text("تعداد در باکس") }
+    }
+    if (editing && onSize != null) {
+        var text by remember { mutableStateOf(size.toString()) }
+        val n = com.mozkhan.shop.util.Fmt.parseDouble(text).toInt()
+        ImeAlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("هر باکس چند عدد است؟") },
+            text = { NumberField("تعداد در باکس", text, { text = it }, Modifier.fillMaxWidth(), suffix = "عدد", decimal = false) },
+            confirmButton = { androidx.compose.material3.TextButton(enabled = n in 2..1000, onClick = { onSize(n); editing = false }) { Text("ثبت") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { editing = false }) { Text("انصراف") } },
+        )
     }
 }
 

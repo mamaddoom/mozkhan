@@ -14,6 +14,8 @@ import com.mozkhan.shop.sync.CloudSync.Companion.PRODUCTS
 import com.mozkhan.shop.sync.CloudSync.Companion.RECIPES
 import com.mozkhan.shop.sync.CloudSync.Companion.SALES
 import com.mozkhan.shop.util.PayMethods
+import com.mozkhan.shop.util.Realize
+import kotlinx.coroutines.flow.combine
 import com.mozkhan.shop.util.Fmt
 import com.mozkhan.shop.util.Prefs
 import kotlinx.coroutines.Dispatchers
@@ -249,6 +251,9 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
 
     /** shopping list: [qty] in base units, 0 removes the item */
     suspend fun setListQty(productId: String, qty: Double) = editProduct(productId) { it.copy(listQty = qty.coerceAtLeast(0.0), listTs = if (qty > 0) it.listTs else 0) }
+
+    /** pieces in a purchase box; the old box price was for the old size */
+    suspend fun setBoxSize(productId: String, size: Int) = editProduct(productId) { if (size == it.boxSize) it else it.copy(boxSize = size, boxBuyPrice = 0) }
 
     /** issues one purchase request: product id -> quantity in base units */
     suspend fun requestPurchase(items: Map<String, Double>) {
@@ -545,7 +550,20 @@ class Repo(val db: AppDb, val prefs: Prefs, val sync: CloudSync) {
     fun totals(from: Long, to: Long) = db.sales().observeTotals(from, to)
     fun top(from: Long, to: Long, n: Int = 10) = db.sales().observeTop(from, to, n)
     fun itemRows(from: Long, to: Long) = db.sales().observeItemRows(from, to)
+
+    private fun creditParts() = combine(db.sales().observeAllCredit(), db.credit().observeAllPayments()) { sales, paid ->
+        sales to Realize.parts(sales, paid)
+    }
+    /** sold lines counted by the day the money came in */
+    fun moneyRows(from: Long, to: Long) = combine(itemRows(from, to), db.sales().observeCreditRows(), creditParts()) { rows, credit, c ->
+        Realize.rows(rows, credit, c.second, from, to)
+    }
+    /** revenue and cost by money received; the count is of the invoices made */
+    fun moneyTotals(from: Long, to: Long) = combine(sales(from, to), creditParts()) { sales, c ->
+        Realize.totals(sales, c.first, c.second, from, to).copy(count = sales.count { !it.voided && !it.isReturn })
+    }
     fun moves(from: Long, to: Long) = db.stock().observeInRange(from, to)
+    fun firstMoves() = db.stock().observeFirstMoves()
     fun paidInRange(from: Long, to: Long) = db.credit().observePaidInRange(from, to)
 
     // ------------------------------------------------------------ stock exit without sale

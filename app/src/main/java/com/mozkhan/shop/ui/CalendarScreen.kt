@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import com.mozkhan.shop.data.REC_EVENT
 import com.mozkhan.shop.data.REC_RECURRING
 import com.mozkhan.shop.data.recurringDue
@@ -88,9 +90,14 @@ fun CalendarScreen(vm: MainVm, onBack: () -> Unit) {
         item { ScreenHeader("تقویم سررسید", onBack) }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { offset--; picked = null }) { Text("ماه قبل") }
+                TextButton(onClick = { offset--; picked = null }) {
+                    // in a right-to-left screen "previous" is on the right and points right
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowLeft, null); Text("ماه قبل")
+                }
                 Text(Jalali.months[m - 1] + " " + Fmt.digits("$y"), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { offset++; picked = null }) { Text("ماه بعد") }
+                TextButton(onClick = { offset++; picked = null }) {
+                    Text("ماه بعد"); androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                }
             }
         }
         item {

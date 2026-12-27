@@ -413,6 +413,7 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         fb.success()
     }
 
+    fun setBoxSize(id: String, size: Int) = launch { repo.setBoxSize(id, size) }
     fun setBulkSale(id: String, pricePerKilo: Long) = launch { repo.setBulkSale(id, pricePerKilo); fb.success() }
 
     /** ticked on the purchase checklist, not yet issued: product id -> quantity in base units */
@@ -455,13 +456,20 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     fun setChequeStatus(id: String, status: String) = launch { repo.setChequeStatus(id, status) }
     fun deleteCheque(id: String) = launch { repo.deleteCheque(id) }
 
-    // ------------------------------------------------------------------ buying advice (last 30 days of sales)
-    val buyAdvice: StateFlow<com.mozkhan.shop.util.BuyAdvice> =
-        combine(repo.itemRows(System.currentTimeMillis() - 30L * 86_400_000L, Long.MAX_VALUE), products) { rows, prods ->
-            val sold = HashMap<String, Double>()
-            rows.forEach { sold[it.productId] = (sold[it.productId] ?: 0.0) + it.qty }
-            com.mozkhan.shop.util.BuyAdvisor.advise(prods, sold)
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.mozkhan.shop.util.BuyAdvice())
+    // ------------------------------------------------------------------ buying advice (speed of sale over the last 90 days)
+    /** how many days a purchase should last */
+    val adviceDays = MutableStateFlow(14)
+
+    val buyAdvice: StateFlow<com.mozkhan.shop.util.BuyAdvice> = combine(
+        repo.moves(System.currentTimeMillis() - com.mozkhan.shop.util.BuyAdvisor.HISTORY_DAYS * 86_400_000L, Long.MAX_VALUE),
+        repo.firstMoves(), products, adviceDays, repo.docs,
+    ) { moves, first, prods, days, docs ->
+        // who each product was last bought from
+        val sellerOf = docs.filter { it.kind == "PURCHASE" && !it.voided && it.note.isNotBlank() }.associate { it.id to it.note }
+        val suppliers = HashMap<String, String>()
+        moves.filter { it.reason == "PURCHASE" }.sortedBy { it.ts }.forEach { m -> sellerOf[m.refId]?.let { suppliers[m.productId] = it } }
+        com.mozkhan.shop.util.BuyAdvisor.advise(prods, moves, first.associate { it.productId to it.ts }, coverDays = days, suppliers = suppliers)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.mozkhan.shop.util.BuyAdvice())
 
     fun saveDrink(p: Product, lines: List<Pair<String, Double>>, onDone: () -> Unit = {}) = launch {
         repo.saveProduct(p)
@@ -555,7 +563,7 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         } else Ranges.of(p, o)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Ranges.of(Period.MONTH, 0))
 
-    private val rowsAll: StateFlow<List<ItemRow>> = range.flatMapLatest { repo.itemRows(it.from, it.to) }
+    private val rowsAll: StateFlow<List<ItemRow>> = range.flatMapLatest { repo.moneyRows(it.from, it.to) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val salesInRange = range.flatMapLatest { repo.sales(it.from, it.to) }
     private val expensesInRange = range.flatMapLatest { repo.expenses(it.from, it.to) }
@@ -671,10 +679,10 @@ class MainVm(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        val soldIds = rows.map { it.productId }.toHashSet()
+        val soldIds = rows.filter { !it.later }.map { it.productId }.toHashSet()
         // sales speed of the elapsed part of the range drives the purchase suggestion of low items
         val soldQty = HashMap<String, Double>()
-        rows.forEach { soldQty[it.productId] = (soldQty[it.productId] ?: 0.0) + it.qty }
+        rows.forEach { soldQty[it.productId] = (soldQty[it.productId] ?: 0.0) + ReportCalc.qtyOf(it) }
         val elapsedDays = ((minOf(r.to, System.currentTimeMillis()) - r.from) / 86_400_000.0).coerceAtLeast(1.0)
         val lowList = tracked.filter { it.low || (it.stock <= 0) }.sortedBy { it.stock }.take(30)
         val reorder = lowList.associate { it.id to ReportCalc.reorderQty(it.stock, it.minStock, soldQty[it.id] ?: 0.0, elapsedDays) }
@@ -722,7 +730,7 @@ class MainVm(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ home
     private val today = dayStart
-    val todayTotals: StateFlow<Totals> = today.flatMapLatest { repo.totals(it, it + 86_400_000L - 1) }
+    val todayTotals: StateFlow<Totals> = today.flatMapLatest { repo.moneyTotals(it, it + 86_400_000L - 1) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Totals(0, 0, 0))
     val todayExpenses: StateFlow<Long> = today.flatMapLatest { repo.expenseSum(it, it + 86_400_000L - 1) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
@@ -738,6 +746,7 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun voidSale(id: String) = launch { repo.voidSale(id) }
+    val allExpenses: StateFlow<List<Expense>> = repo.expenses(0, Long.MAX_VALUE).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     fun addExpense(title: String, amount: Long) = launch { repo.addExpense(title, amount) }
     fun deleteExpense(e: Expense) = launch { repo.deleteExpense(e) }
 

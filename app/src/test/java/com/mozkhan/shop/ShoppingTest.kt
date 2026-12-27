@@ -15,8 +15,10 @@ class ShoppingTest {
 
     @Test fun defaultQuantity() {
         assertEquals(7.0, Shopping.defaultQty(p(buyQty = 7.0, min = 20.0)), 0.0)
-        assertEquals(17.0, Shopping.defaultQty(p(min = 10.0, stock = 3.0)), 0.0)
-        assertEquals(20.0, Shopping.defaultQty(p(min = 8.0, stock = 1.0, box = 10)), 0.0)
+        assertEquals(1.0, Shopping.defaultQty(p(min = 10.0, stock = 3.0)), 0.0)
+        assertEquals(10.0, Shopping.defaultQty(p(min = 8.0, stock = 1.0, box = 10)), 0.0)
+        assertEquals(10.0, Shopping.defaultQty(p(category = "سیگار")), 0.0)
+        assertEquals(1.0, Shopping.defaultQty(p(category = "سیگار"), alt = true), 0.0)
         assertEquals(1000.0, Shopping.defaultQty(p(unit = Measure.WEIGHT)), 0.0)
     }
 

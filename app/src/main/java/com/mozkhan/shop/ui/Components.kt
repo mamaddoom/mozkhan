@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -124,27 +125,44 @@ fun MoneyField(
     // what the user typed is kept (see Fmt.moneyInput): in RIAL mode the last digit would otherwise vanish
     var typed by remember { mutableStateOf("") }
     val shown = Fmt.moneyInput(typed, toman, currency)
-    // the text is re-grouped with separators on every key, so the caret is pinned to the end: a String value let it land
-    // between the digits after a tap (and the next digit then went into the middle of the number)
     var tfv by remember { mutableStateOf(TextFieldValue(shown, TextRange(shown.length))) }
     if (tfv.text != shown) tfv = TextFieldValue(shown, TextRange(shown.length))
+    // entering the field selects the whole number (typing replaces it); after that the caret goes wherever it is put
+    var focused by remember { mutableStateOf(false) }
+    SelectAllOnFocus(focused) { tfv = tfv.copy(selection = TextRange(0, tfv.text.length)) }
     UnitCorner(if (suffix) currency.fa else null, modifier) { m ->
         OutlinedTextField(
             value = tfv,
             onValueChange = {
-                if (it.text != tfv.text) {
-                    typed = Fmt.normalize(it.text).filter { c -> c.isDigit() }.take(Fmt.MONEY_DIGITS)
-                    onChange(Fmt.parseMoney(typed, currency))
-                }
+                if (it.text == tfv.text) { tfv = it; return@OutlinedTextField } // only the caret moved
+                typed = Fmt.normalize(it.text).filter { c -> c.isDigit() }.take(Fmt.MONEY_DIGITS)
+                onChange(Fmt.parseMoney(typed, currency))
                 val t = Fmt.moneyInput(typed, Fmt.parseMoney(typed, currency).takeIf { typed.isNotEmpty() } ?: toman, currency)
-                tfv = TextFieldValue(t, TextRange(t.length))
+                // the separators are re-placed, the caret stays after the same digit
+                tfv = TextFieldValue(t, TextRange(Fmt.caretAfter(t, Fmt.digitsBefore(it.text, it.selection.end))))
             },
             label = { Text(label, maxLines = 1) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            textStyle = numberStyle(),
             shape = MaterialTheme.shapes.medium,
-            modifier = m,
+            modifier = m.onFocusChanged { focused = it.isFocused },
         )
+    }
+}
+
+/** A number reads left to right even on a right-to-left screen, so the caret moves the way the digits run. */
+@Composable
+private fun numberStyle() = androidx.compose.material3.LocalTextStyle.current.copy(
+    textDirection = androidx.compose.ui.text.style.TextDirection.Ltr, textAlign = TextAlign.Right,
+)
+
+/** The tap that focuses a field also places the caret, so the selection is made a moment after it. */
+@Composable
+private fun SelectAllOnFocus(focused: Boolean, select: () -> Unit) {
+    val run by androidx.compose.runtime.rememberUpdatedState(select)
+    androidx.compose.runtime.LaunchedEffect(focused) {
+        if (focused) { kotlinx.coroutines.delay(60); run() }
     }
 }
 
@@ -167,13 +185,23 @@ fun NumberField(
     decimal: Boolean = true,
     allowNegative: Boolean = false,
 ) {
+    var tfv by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    if (tfv.text != value) tfv = TextFieldValue(value, TextRange(value.length))
+    var focused by remember { mutableStateOf(false) }
+    SelectAllOnFocus(focused) { tfv = tfv.copy(selection = TextRange(0, tfv.text.length)) }
     UnitCorner(suffix, modifier, endPad = if (allowNegative) 60 else 12) { m ->
         OutlinedTextField(
-            value = value,
+            value = tfv,
             onValueChange = { raw ->
-                val n = Fmt.normalize(raw)
-                val neg = allowNegative && n.trimStart().let { it.startsWith("-") || it.startsWith("−") || it.startsWith("–") }
-                onChange((if (neg) "-" else "") + n.filter { c -> c.isDigit() || (decimal && c == '.') })
+                if (raw.text == tfv.text) { tfv = raw; return@OutlinedTextField }
+                fun clean(s: String): String {
+                    val n = Fmt.normalize(s)
+                    val neg = allowNegative && n.trimStart().let { it.startsWith("-") || it.startsWith("−") || it.startsWith("–") }
+                    return (if (neg) "-" else "") + n.filter { c -> c.isDigit() || (decimal && c == '.') }
+                }
+                val t = clean(raw.text)
+                tfv = TextFieldValue(t, TextRange(clean(raw.text.take(raw.selection.end)).length.coerceAtMost(t.length)))
+                onChange(t)
             },
             label = { Text(label, maxLines = 1) },
             singleLine = true,
@@ -184,8 +212,9 @@ fun NumberField(
                 }
             }) else null,
             keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number),
+            textStyle = numberStyle(),
             shape = MaterialTheme.shapes.medium,
-            modifier = m,
+            modifier = m.onFocusChanged { focused = it.isFocused },
         )
     }
 }

@@ -50,7 +50,7 @@ fun MoreScreen(vm: MainVm, onGo: (String) -> Unit) {
         Item("لیست خرید", "ورود خریدهای درخواست‌شده: قیمت، موجودی، نقد، چک و ترکیبی", Icons.Filled.ShoppingCart, MaterialTheme.extra.profit) { onGo("shopping") }
         Item("تأمین‌کنندگان", "خرید، پرداخت و بدهی به هر فروشنده", Icons.Filled.LocalShipping, MaterialTheme.extra.warn) { onGo("suppliers") }
         Item("تقویم سررسید", "چک‌ها و هزینه‌های ماهانه", Icons.Filled.CalendarMonth, MaterialTheme.colorScheme.primary) { onGo("calendar") }
-        Item("هزینهٔ ماهانه و برداشت", "اجاره و حقوق خودکار، برداشت و واریز صاحب مغازه", Icons.Filled.Savings, MaterialTheme.extra.profit) { onGo("money") }
+        Item("هزینه‌ها و برداشت", "ثبت هزینه، اجاره و حقوق خودکار، برداشت و واریز", Icons.Filled.Savings, MaterialTheme.extra.profit) { onGo("money") }
         Item("کافه", "انبار مواد، دستور ساخت و قیمت تمام‌شدهٔ نوشیدنی‌ها", Icons.Filled.Coffee, MaterialTheme.extra.profit) { onGo("cafe") }
         Item("نسیه و مشتریان", if (debt > 0) "جمع بدهی: " + Fmt.money(debt, cur) else "ثبت بدهی و دریافتی مشتریان", Icons.Filled.Group, MaterialTheme.extra.warn) { onGo("credit") }
         val closes by vm.closes.collectAsState()
@@ -60,7 +60,7 @@ fun MoreScreen(vm: MainVm, onGo: (String) -> Unit) {
         Item("گزارش انبار", "ارزش موجودی، ورود و خروج، کمبود و راکد", Icons.Filled.Inventory, MaterialTheme.colorScheme.primary) { onGo("inventory") }
         Item("خروج از انبار", "ضایعات، مصرف شخصی، هدیه — بدون فروش", Icons.Filled.Outbox, MaterialTheme.colorScheme.secondary) { onGo("exits") }
         Item("چک‌ها", if (dueSoon.isNotEmpty()) Fmt.digits("${dueSoon.size} چک تا ۷ روز آینده سررسید دارد") else "چک‌های خرید و تاریخ سررسید", Icons.Filled.Payments, if (dueSoon.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.extra.warn) { onGo("cheques") }
-        Item("پیشنهاد خرید", if (advice.more.isNotEmpty()) Fmt.digits("${advice.more.size} کالا را بیشتر بخرید، ${advice.less.size} کالا را کمتر") else "چه چیزی بیشتر و چه چیزی کمتر بخرید", Icons.Filled.ShoppingCart, MaterialTheme.extra.profit) { onGo("buy") }
+        Item("پیشنهاد خرید", if (advice.more.isNotEmpty()) Fmt.digits("${advice.more.size} کالا را باید خرید، ${advice.less.size} کالا را فعلاً نه") else "چه چیزی بیشتر و چه چیزی کمتر بخرید", Icons.Filled.ShoppingCart, MaterialTheme.extra.profit) { onGo("buy") }
         Item("تنظیمات", "واحد پول، تم، صدا، Google و پشتیبان", Icons.Filled.Settings, MaterialTheme.colorScheme.onSurfaceVariant) { onGo("settings") }
     }
 }

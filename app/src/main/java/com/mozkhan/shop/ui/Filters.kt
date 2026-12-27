@@ -80,9 +80,9 @@ fun FilterBar(vm: MainVm, showCategory: Boolean = true, showDept: Boolean = fals
             }
         } else AppCard {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.offset.value = offset - 1 }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "قبلی") }
+                IconButton(onClick = { vm.offset.value = offset - 1 }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "قبلی") }
                 Text(range.label, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleSmall)
-                IconButton(onClick = { vm.offset.value = offset + 1 }, enabled = offset < 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "بعدی") }
+                IconButton(onClick = { vm.offset.value = offset + 1 }, enabled = offset < 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "بعدی") }
             }
         }
         if (showDept) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

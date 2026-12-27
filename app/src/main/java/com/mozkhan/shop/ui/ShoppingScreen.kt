@@ -160,7 +160,9 @@ private fun ListRow(vm: MainVm, p: ProductWithStock, cur: Currency) {
                     Modifier.weight(1f).padding(horizontal = 8.dp), suffix = unitName,
                 )
             }
-            UnitChips(p, alt) { a -> vm.prefs.setAltUnit(p.id, a); edit { it.copy(price = null) } }
+            UnitChips(p, alt, onSize = { n -> vm.setListQty(p.id, shown * n); vm.setBoxSize(p.id, n); edit { it.copy(price = null) } }) { a ->
+                vm.prefs.setAltUnit(p.id, a); edit { it.copy(price = null) }
+            }
             if (d.bought) {
                 val per = when { d.byBox -> "هر باکس"; p.unit == Measure.WEIGHT -> "هر کیلو"; p.unit == Measure.VOLUME -> "هر لیتر"; else -> "هر عدد" }
                 MoneyField("قیمت خرید ($per)", line.price, cur, { v -> edit { it.copy(price = v) } }, Modifier.fillMaxWidth())

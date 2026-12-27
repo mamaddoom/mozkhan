@@ -86,7 +86,7 @@ fun InvoicesScreen(vm: MainVm) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Kpi("تعداد فاکتور", Fmt.digits(list.total.toString()), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                Kpi("جمع فروش", Fmt.money(list.revenue, cur), MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+                Kpi("جمع فاکتورها", Fmt.money(list.revenue, cur), MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
                 Kpi("سود", Fmt.money(list.revenue - list.cost, cur), MaterialTheme.extra.profit, Modifier.weight(1f))
             }
         }

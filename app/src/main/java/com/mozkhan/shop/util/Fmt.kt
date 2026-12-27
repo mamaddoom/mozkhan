@@ -81,6 +81,17 @@ object Fmt {
         return if (toman == 0L) "" else group(toman * cur.factor)
     }
 
+    /** how many digits stand before position [at] of a formatted or half-typed number */
+    fun digitsBefore(text: String, at: Int): Int = normalize(text.take(at.coerceAtLeast(0))).count { it.isDigit() }
+
+    /** the position right after the [n]th digit of [text] */
+    fun caretAfter(text: String, n: Int): Int {
+        if (n <= 0) return 0
+        var seen = 0
+        text.forEachIndexed { i, c -> if (normalize(c.toString()).any { it.isDigit() } && ++seen == n) return i + 1 }
+        return text.length
+    }
+
     fun inputMoney(toman: Long, cur: Currency): String =
         if (toman == 0L) "" else (toman * cur.factor).toString()
 

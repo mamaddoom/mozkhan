@@ -275,7 +275,14 @@ data class ItemRow(
     val ts: Long,
     val saleTotal: Long,
     val saleSubtotal: Long,
+    /** how much of the line's money belongs to [ts] (a credit sale counts as it is paid, see Realize) */
+    val share: Double = 1.0,
+    /** money received after the sale: not goods sold again, not another invoice */
+    val later: Boolean = false,
 )
+
+/** when a product first had any stock movement */
+data class FirstMove(val productId: String, val ts: Long)
 
 data class CreditSum(val customerId: String, val credit: Long, val last: Long)
 data class PaidSum(val customerId: String, val paid: Long, val last: Long)

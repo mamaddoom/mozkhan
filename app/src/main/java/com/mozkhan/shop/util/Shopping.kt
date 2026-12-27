@@ -18,14 +18,31 @@ object Shopping {
 
     /** base units in one counted unit: a box, a kilo / litre, or a piece */
     fun factor(p: ProductWithStock, byBox: Boolean, grams: Boolean = false): Double = when {
-        byBox && p.hasBox -> p.boxSize.toDouble()
+        byBox && canBox(p) -> boxSize(p).toDouble()
         grams && p.isWeight -> 1.0
         p.isMeasured -> 1000.0
         else -> 1.0
     }
 
+    /** packs of cigarettes per box when the product does not say */
+    const val SMOKE_BOX = 10
+
+    /** cigarettes and tobacco are always bought by the box, defined or not */
+    private fun isSmoke(p: ProductWithStock) = !p.isLoose && (
+        (p.tagList + p.category).any { it.contains("سیگار") || it.contains("تنباکو") } ||
+            p.name.startsWith("سیگار ") || p.name.startsWith("تنباکو ")
+        )
+
+    /** pieces in one purchase box; 0 = not bought by the box */
+    fun boxSize(p: ProductWithStock): Int = when {
+        p.unit != Measure.PIECE -> 0
+        p.boxSize > 1 -> p.boxSize
+        isSmoke(p) -> SMOKE_BOX
+        else -> 0
+    }
+
     /** goods counted by the box are bought by the box unless "piece" was chosen for them */
-    fun canBox(p: ProductWithStock) = p.hasBox && p.unit == Measure.PIECE
+    fun canBox(p: ProductWithStock) = boxSize(p) > 0
 
     /** [alt] = the other unit was chosen: pieces instead of boxes, grams instead of kilos */
     fun boxMode(p: ProductWithStock, alt: Boolean) = canBox(p) && !alt
@@ -50,22 +67,18 @@ object Shopping {
         return if (boxMode(p, alt)) n + " (" + Fmt.digits(plain(qtyBase)) + " عدد)" else n
     }
 
-    /** the defined default; else enough to reach twice the warning level; else one box / kilo / piece */
-    fun defaultQty(p: ProductWithStock): Double {
-        if (p.buyQty > 0) return p.buyQty
-        val one = if (p.isMeasured) 1000.0 else if (p.hasBox) p.boxSize.toDouble() else 1.0
-        if (p.minStock <= 0) return one
-        val need = p.minStock * 2 - p.stock.coerceAtLeast(0.0)
-        return if (need <= 0) one else Math.ceil(need / one) * one
-    }
+    /** what adding a product puts on the list: the quantity defined for it, else one box / kilo / piece */
+    fun defaultQty(p: ProductWithStock, alt: Boolean = false): Double =
+        if (p.buyQty > 0) p.buyQty else if (p.isMeasured) 1000.0 else if (boxMode(p, alt)) boxSize(p).toDouble() else 1.0
 
     fun line(p: ProductWithStock, d: ShopDraft): Line {
-        val boxed = d.byBox && p.hasBox
-        val price = d.price ?: if (!boxed) p.buyPrice else if (p.boxBuyPrice > 0) p.boxBuyPrice else p.buyPrice * p.boxSize
-        val unitCost = if (boxed) price.toDouble() / p.boxSize else if (p.isMeasured) price / 1000.0 else price.toDouble()
+        val boxed = d.byBox && canBox(p)
+        val size = boxSize(p)
+        val price = d.price ?: if (!boxed) p.buyPrice else if (p.boxBuyPrice > 0) p.boxBuyPrice else p.buyPrice * size
+        val unitCost = if (boxed) price.toDouble() / size else if (p.isMeasured) price / 1000.0 else price.toDouble()
         return Line(
             p.listQty, unitCost, price,
-            newBuy = if (boxed) Math.round(price.toDouble() / p.boxSize) else price,
+            newBuy = if (boxed) Math.round(price.toDouble() / size) else price,
             newSell = if (p.sellable) d.sell ?: p.sellPrice else null,
             newBoxBuy = if (boxed) price else null,
             newBoxSell = if (p.hasBox && p.sellable) d.boxSell ?: p.boxSellPrice else null,

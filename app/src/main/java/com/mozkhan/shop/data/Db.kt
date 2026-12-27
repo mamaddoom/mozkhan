@@ -93,6 +93,9 @@ interface StockDao {
     @Query("SELECT * FROM stock_moves WHERE ts BETWEEN :from AND :to")
     fun observeInRange(from: Long, to: Long): Flow<List<StockMove>>
 
+    @Query("SELECT productId, MIN(ts) AS ts FROM stock_moves GROUP BY productId")
+    fun observeFirstMoves(): Flow<List<FirstMove>>
+
     @Query("SELECT * FROM stock_moves WHERE refId = :ref")
     suspend fun movesOf(ref: String): List<StockMove>
 
@@ -174,11 +177,24 @@ interface SaleDao {
     @Query(
         """SELECT i.productId AS productId, i.name AS name, i.category AS category, i.dept AS dept, i.qty AS qty, i.isWeight AS isWeight,
                   i.unitPrice AS unitPrice, i.unitCost AS unitCost, s.id AS saleId, s.ts AS ts,
-                  s.total AS saleTotal, s.subtotal AS saleSubtotal
+                  s.total AS saleTotal, s.subtotal AS saleSubtotal, 1.0 AS share, 0 AS later
            FROM sale_items i JOIN sales s ON s.id = i.saleId
            WHERE s.voided = 0 AND s.ts BETWEEN :from AND :to"""
     )
     fun observeItemRows(from: Long, to: Long): Flow<List<ItemRow>>
+
+    /** every live invoice with a credit part, and its lines: their money counts when it is received (see Realize) */
+    @Query("SELECT * FROM sales WHERE voided = 0 AND (payment = 'CREDIT' OR instr(payment, ';CREDIT=') > 0)")
+    fun observeAllCredit(): Flow<List<Sale>>
+
+    @Query(
+        """SELECT i.productId AS productId, i.name AS name, i.category AS category, i.dept AS dept, i.qty AS qty, i.isWeight AS isWeight,
+                  i.unitPrice AS unitPrice, i.unitCost AS unitCost, s.id AS saleId, s.ts AS ts,
+                  s.total AS saleTotal, s.subtotal AS saleSubtotal, 1.0 AS share, 0 AS later
+           FROM sale_items i JOIN sales s ON s.id = i.saleId
+           WHERE s.voided = 0 AND (s.payment = 'CREDIT' OR instr(s.payment, ';CREDIT=') > 0)"""
+    )
+    fun observeCreditRows(): Flow<List<ItemRow>>
 
     @Query("SELECT * FROM sales WHERE customerId = :id AND (payment = 'CREDIT' OR instr(payment, ';CREDIT=') > 0) ORDER BY ts DESC")
     fun observeCreditSales(id: String): Flow<List<Sale>>
@@ -258,6 +274,7 @@ interface CreditDao {
     @Query("SELECT COALESCE(SUM(amount),0) FROM credit_payments WHERE deleted = 0 AND ts BETWEEN :from AND :to")
     fun observePaidInRange(from: Long, to: Long): Flow<Long>
 
+    @Query("SELECT * FROM credit_payments WHERE deleted = 0") fun observeAllPayments(): Flow<List<CreditPayment>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertPayment(p: CreditPayment)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertPayments(p: List<CreditPayment>)
     @Query("SELECT * FROM credit_payments WHERE customerId = :id AND deleted = 0 ORDER BY ts DESC") fun observePayments(id: String): Flow<List<CreditPayment>>

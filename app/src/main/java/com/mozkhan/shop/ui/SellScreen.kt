@@ -125,6 +125,7 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
     val cost = cart.sumOf { it.cost }
     val total = (subtotal - discount).coerceAtLeast(0)
     val hasPrints = remember(products) { products.any { it.hasPrints } }
+    val quick = remember(products) { products.filter { it.favorite && it.sellable } }
     val cameraActive = cameraOn && tab == 0 && hasCam && !imeOpen
 
     // battery: the camera switches itself off after a quiet period (setting), and while any sheet is open it is paused
@@ -265,8 +266,8 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
                         // the keyboard closes when a result is chosen, otherwise it keeps covering the confirm sheet and the invoice
                         items(res, key = { "r" + it.id }) { p -> ProductRow(p, cur) { keyboard?.hide(); focus.clearFocus(); runCatching { rootFocus.requestFocus() }; vm.pick(p); query = "" } }
                     } else {
-                        val quick = products.filter { it.favorite || it.barcode == null }.take(20)
-                        if (quick.isNotEmpty()) item(key = "quick") {
+                        // only starred goods; with an empty invoice they are shown below as cards instead of this row
+                        if (quick.isNotEmpty() && cart.isNotEmpty()) item(key = "quick") {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("دسترسی سریع", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -308,8 +309,13 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
                 if (held.isNotEmpty()) item(key = "held") {
                     HeldRow(held, cur, onResume = { id -> if (vm.resumeCart(id) > 0) scope.launch { snack.showSnackbar("بعضی کالاها دیگر وجود ندارند") } }, onDrop = vm::dropHeld)
                 }
-                if (cart.isEmpty()) item(key = "empty") {
-                    EmptyState(Icons.Filled.AddShoppingCart, "فاکتور خالی است", "بارکد کالا را اسکن کنید یا از جستجو و دسترسی سریع انتخاب کنید.")
+                if (cart.isEmpty()) {
+                    if (tab == 0 && query.isBlank() && quick.isNotEmpty()) {
+                        item(key = "quickhead") { Text("دسترسی سریع", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        items(quick.chunked(3), key = { row -> "q-" + row.first().id }) { row -> QuickCards(row, cur) { vm.pick(it) } }
+                    } else item(key = "empty") {
+                        EmptyState(Icons.Filled.AddShoppingCart, "فاکتور خالی است", "بارکد کالا را اسکن کنید یا جستجو کنید. کالاهای ستاره‌دار (در صفحهٔ کالاها) اینجا برای انتخاب سریع می‌آیند.")
+                    }
                 }
                 items(cart, key = { it.key }) { line -> CartRow(line, cur, vm) }
             }
@@ -376,6 +382,22 @@ fun SellScreen(vm: MainVm, onDefine: (String) -> Unit, onDefinePreset: (String) 
 }
 
 private fun Modifier.clickableRow(onClick: () -> Unit): Modifier = this.then(Modifier.clickable(onClick = onClick))
+
+/** One row of the starred goods: three equal cards. */
+@Composable
+private fun QuickCards(row: List<ProductWithStock>, cur: Currency, onPick: (ProductWithStock) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        row.forEach { p ->
+            AppCard(Modifier.weight(1f), onClick = { onPick(p) }) {
+                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(p.name, style = MaterialTheme.typography.labelLarge, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(Fmt.money(p.sellPrice, cur, false), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                }
+            }
+        }
+        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+    }
+}
 
 private fun androidx.compose.foundation.lazy.LazyListScope.coffeeSection(
     title: String, hint: String, list: List<ProductWithStock>, cur: Currency,

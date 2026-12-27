@@ -44,9 +44,20 @@ fun MoneyScreen(vm: MainVm, onBack: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var move by remember { mutableStateOf(0) } // -1 = take out, 1 = put in
     var drop by remember { mutableStateOf<Rec?>(null) }
+    val expenses by vm.allExpenses.collectAsState()
+    val salesOnly by vm.prefs.salesOnly.collectAsState()
+    var addExpense by remember { mutableStateOf(false) }
+    var expenseDrop by remember { mutableStateOf<com.mozkhan.shop.data.Expense?>(null) }
+    var shownExpenses by remember { mutableStateOf(10) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("هزینهٔ ماهانه و برداشت", onBack) }
+        item { ScreenHeader("هزینه‌ها و برداشت", onBack) }
+        item { SectionTitle("هزینه‌ها") { TextButton(onClick = { addExpense = true }) { Text("+ ثبت هزینه") } } }
+        if (expenses.isEmpty()) item { Text("قبض، چای، تعمیر و هر خرج دیگر را اینجا ثبت کنید.", style = MaterialTheme.typography.bodySmall) }
+        items(expenses.take(shownExpenses), key = { "e" + it.id }) { e -> MoneyRow(e.title, Jalali.dateTime(e.ts), Fmt.money(e.amount, cur)) { expenseDrop = e } }
+        if (expenses.size > shownExpenses) item { TextButton(onClick = { shownExpenses += 20 }) { Text("هزینه‌های قدیمی‌تر") } }
+        // the rest is the owner's business: not on a sales-only phone
+        if (!salesOnly) {
         item { SectionTitle("هزینه‌های تکراری") { TextButton(onClick = { adding = true }) { Text("+ جدید") } } }
         if (recurring.isEmpty()) item { Text("مثل اجاره یا حقوق؛ در روز مقرر خودش در هزینه‌ها ثبت می‌شود.", style = MaterialTheme.typography.bodySmall) }
         items(recurring, key = { it.id }) { r -> MoneyRow(r.title, "هر ماه، روز " + Fmt.digits(r.extra), Fmt.money(r.amount, cur)) { drop = r } }
@@ -65,7 +76,11 @@ fun MoneyScreen(vm: MainVm, onBack: () -> Unit) {
                 Jalali.dateTime(r.ts), Fmt.money(kotlin.math.abs(r.amount), cur),
             ) { drop = r }
         }
+        }
     }
+
+    if (addExpense) ExpenseDialog(cur, { addExpense = false }) { title, amount -> vm.addExpense(title, amount) }
+    expenseDrop?.let { e -> ConfirmDelete("هزینهٔ «${e.title}» حذف شود؟", { expenseDrop = null }) { vm.deleteExpense(e) } }
 
     if (adding) RecurringDialog(cur, { adding = false }) { title, amount, day -> vm.addRecurring(title, amount, day) }
     if (move != 0) {
@@ -111,6 +126,25 @@ private fun RecurringDialog(cur: Currency, onDismiss: () -> Unit, onOk: (String,
         confirmButton = {
             TextButton(enabled = title.isNotBlank() && amount > 0 && d in 1..31 && !sent, onClick = { if (!sent) { sent = true; onOk(title, amount, d); onDismiss() } }) { Text("ثبت") }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } },
+    )
+}
+
+@Composable
+private fun ExpenseDialog(cur: Currency, onDismiss: () -> Unit, onOk: (String, Long) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf(0L) }
+    var sent by remember { mutableStateOf(false) }
+    ImeAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ثبت هزینه") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppField(title, { title = it }, "عنوان (اجاره، قبض، چای…)", Modifier.fillMaxWidth())
+                MoneyField("مبلغ", amount, cur, { amount = it }, Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(enabled = title.isNotBlank() && amount > 0 && !sent, onClick = { if (!sent) { sent = true; onOk(title, amount); onDismiss() } }) { Text("ثبت") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } },
     )
 }

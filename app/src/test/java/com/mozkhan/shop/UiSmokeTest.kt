@@ -25,6 +25,7 @@ import com.mozkhan.shop.data.Product
 import com.mozkhan.shop.ui.AppRoot
 import com.mozkhan.shop.ui.MainVm
 import com.mozkhan.shop.ui.ShopTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -103,7 +104,7 @@ class UiSmokeTest {
         for (t in listOf("فروش", "کالاها", "فاکتورها", "خانه", "بیشتر")) tab(t)
         val items = listOf(
             "گزارش‌ها", "چک‌لیست خرید", "لیست خرید", "کافه", "نسیه و مشتریان", "بستن صندوق", "فروش دانه‌ای",
-            "تأمین‌کنندگان", "تقویم سررسید", "هزینهٔ ماهانه و برداشت", "گزارش انبار", "خروج از انبار", "چک‌ها", "پیشنهاد خرید", "تنظیمات",
+            "تأمین‌کنندگان", "تقویم سررسید", "هزینه‌ها و برداشت", "گزارش انبار", "خروج از انبار", "چک‌ها", "پیشنهاد خرید", "تنظیمات",
         )
         for (item in items) {
             tab("بیشتر")
@@ -195,7 +196,7 @@ class UiSmokeTest {
             vm.addRecord("SUPPLIER_DEBT", "", "پخش نمونه", 700)
         }
         tab("بیشتر")
-        click("هزینهٔ ماهانه و برداشت")
+        click("هزینه‌ها و برداشت")
         await { shown("اجاره") }
         back()
         tab("بیشتر")
@@ -207,5 +208,43 @@ class UiSmokeTest {
         await { shown("پخش نمونه") }
         click("پخش نمونه")
         check(shown("بدهی ما"))
+    }
+
+    @Test fun creditSaleCountsWhenItIsPaidNotWhenItIsSold() {
+        val vm = start()
+        var id = ""
+        ui.runOnUiThread { vm.addCustomer("علی", "") { id = it.id } }
+        await { id.isNotEmpty() }
+        ui.runOnUiThread { vm.addToCart(vm.allProducts.value.first { it.id == "b" }, 1.0); vm.checkout("CREDIT", id) {} }
+        await { vm.allProducts.value.first { it.id == "b" }.stock == 19.0 }
+        val app = ui.activity.application as ShopApp
+        fun today() = runBlocking {
+            val day = com.mozkhan.shop.util.Jalali.startOfDay(System.currentTimeMillis())
+            app.repo.moneyTotals(day, day + 86_400_000L - 1).first() to app.repo.moneyRows(day, day + 86_400_000L - 1).first()
+        }
+        assertEquals(0L, today().first.revenue)
+        assertEquals(1, today().first.count)
+        runBlocking { app.repo.addPayment(id, 3_000, "") }
+        assertEquals(3_000L, today().first.revenue)
+        assertEquals(3_000L, com.mozkhan.shop.util.ReportCalc.totals(today().second).revenue)
+    }
+
+    @Test fun buyingAdviceGoesOntoTheShoppingList() {
+        val vm = start()
+        tab("بیشتر")
+        click("پیشنهاد خرید")
+        await { shown("به لیست خرید") }
+        click("به لیست خرید")
+        await { vm.allProducts.value.first { it.id == "a" }.listQty > 0 }
+    }
+
+    @Test fun starredGoodsShowAsCardsOnAnEmptyInvoice() {
+        val vm = start()
+        ui.runOnUiThread { vm.favorite("b", true) }
+        await { vm.allProducts.value.first { it.id == "b" }.favorite }
+        tab("فروش")
+        await { shown("دسترسی سریع") }
+        click("کالای دوم")
+        await { vm.pending.value != null }
     }
 }

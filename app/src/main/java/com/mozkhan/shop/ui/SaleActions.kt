@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mozkhan.shop.data.Returnable
 import com.mozkhan.shop.data.Sale
+import com.mozkhan.shop.data.isReturn
 import com.mozkhan.shop.util.Currency
 import com.mozkhan.shop.util.Fmt
 import com.mozkhan.shop.util.Jalali
@@ -95,14 +96,25 @@ fun ChangePaymentDialog(vm: MainVm, s: Sale, onDismiss: () -> Unit, onDone: () -
     val debts by vm.debtors.collectAsState()
     var pay by remember { mutableStateOf(if (PayMethods.isMix(s.payment)) PayMethods.CASH else s.payment) }
     var customer by remember { mutableStateOf(s.customerId) }
-    val credit = pay == PayMethods.CREDIT
+    val methods by vm.prefs.payMethods.collectAsState()
+    var split by remember { mutableStateOf(PayMethods.isMix(s.payment)) }
+    val amounts = remember { mutableStateMapOf<String, Long>().apply { if (PayMethods.isMix(s.payment)) putAll(PayMethods.parts(s.payment, s.total)) } }
+    val parts = methods.filter { (it.enabled || it.id in amounts) && it.id != PayMethods.MIX }
+    val next = if (split) PayMethods.encode(amounts.toMap()) else pay
+    val credit = if (split) (amounts[PayMethods.CREDIT] ?: 0) > 0 else pay == PayMethods.CREDIT
+    val complete = !split || (amounts.values.sum() == s.total && amounts.values.all { it >= 0 })
+    val changed = next != s.payment || (credit && customer != s.customerId)
+    val cur by vm.currency.collectAsState()
     ImeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("تغییر روش پرداخت") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("الان: " + payFa(s.payment), style = MaterialTheme.typography.bodySmall)
-                MethodChips(vm, pay, true) { pay = it }
+                MethodChips(vm, if (split) "" else pay, true) { pay = it; split = false }
+                // a return gives money back one way only
+                if (!s.isReturn) FilterChip(split, { split = !split }, label = { Text("ترکیبی") })
+                if (split) SplitFields(parts, amounts, s.total, cur)
                 if (credit) {
                     Text("مشتری (بدهکار):", style = MaterialTheme.typography.labelLarge)
                     if (debts.isEmpty()) Text("اول در «نسیه و مشتریان» مشتری بسازید.", style = MaterialTheme.typography.bodySmall)
@@ -113,7 +125,7 @@ fun ChangePaymentDialog(vm: MainVm, s: Sale, onDismiss: () -> Unit, onDone: () -
             }
         },
         confirmButton = {
-            TextButton(enabled = pay != s.payment && (!credit || customer != null), onClick = { vm.changePayment(s.id, pay, customer); onDone() }) { Text("ثبت") }
+            TextButton(enabled = changed && complete && (!credit || customer != null), onClick = { vm.changePayment(s.id, next, customer); onDone() }) { Text("ثبت") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } },
     )

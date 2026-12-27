@@ -53,7 +53,7 @@ fun ChecklistScreen(vm: MainVm, onBack: () -> Unit, onOpenList: () -> Unit) {
     val waiting = all.count { it.listQty > 0 }
     val chosen = all.filter { it.id in picked }
 
-    fun pick(p: ProductWithStock) { picked[p.id] = if (p.listQty > 0) p.listQty else Shopping.defaultQty(p) }
+    fun pick(p: ProductWithStock) { picked[p.id] = if (p.listQty > 0) p.listQty else Shopping.defaultQty(p, p.id in vm.prefs.altUnits.value) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "head") {
@@ -107,7 +107,11 @@ private fun CheckRow(vm: MainVm, p: ProductWithStock, qty: Double?, onCheck: (Bo
                     }
                 }
             }
-            if (qty != null) UnitChips(p, alt) { vm.prefs.setAltUnit(p.id, it) }
+            if (qty != null) UnitChips(p, alt, onSize = { n -> onQty(qty / Shopping.boxSize(p) * n); vm.setBoxSize(p.id, n) }) { a ->
+                vm.prefs.setAltUnit(p.id, a)
+                // the other unit starts from one of it
+                onQty(Shopping.defaultQty(p, a))
+            }
         }
     }
 }
