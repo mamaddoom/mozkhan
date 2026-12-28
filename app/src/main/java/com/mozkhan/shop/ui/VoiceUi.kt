@@ -132,7 +132,7 @@ fun VoiceModelCard(compact: Boolean = false) {
     LaunchedEffect(Unit) { VoiceEngine.refresh(ctx) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            VoiceEngine.importZip(ctx, uri).onSuccess { Toast.makeText(ctx, "مدل صوتی نصب شد", Toast.LENGTH_SHORT).show() }
+            VoiceEngine.importModel(ctx, uri).onSuccess { Toast.makeText(ctx, "مدل صوتی نصب شد", Toast.LENGTH_SHORT).show() }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -145,7 +145,7 @@ fun VoiceModelCard(compact: Boolean = false) {
             VoiceEngine.State.Loading -> { Text("در حال آماده‌سازی دستیار…"); LinearProgressIndicator(Modifier.fillMaxWidth()) }
             VoiceEngine.State.Installed, VoiceEngine.State.Ready -> {
                 Text("مدل گفتار فارسی نصب است ✓ (کاملاً آفلاین)", color = MaterialTheme.extra.profit, style = MaterialTheme.typography.bodyMedium)
-                if (!compact) TextButton(onClick = { VoiceEngine.delete(ctx) }) { Text("حذف مدل (آزاد کردن ${Fmt.digits("${VoiceEngine.MODEL_MB * 2}")} مگابایت)", color = MaterialTheme.colorScheme.error) }
+                if (!compact) TextButton(onClick = { VoiceEngine.delete(ctx) }) { Text("حذف مدل (آزاد کردن ${Fmt.digits("${VoiceEngine.INSTALLED_MB}")} مگابایت)", color = MaterialTheme.colorScheme.error) }
             }
             else -> {
                 if (s is VoiceEngine.State.Failed) Text(s.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -156,11 +156,12 @@ fun VoiceModelCard(compact: Boolean = false) {
                 Button(onClick = { scope.launch { VoiceEngine.download(ctx) } }, modifier = Modifier.fillMaxWidth()) {
                     Text("دانلود مدل فارسی (${Fmt.digits(VoiceEngine.MODEL_MB.toString())} مگابایت)")
                 }
-                OutlinedButton(onClick = { pick.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("نصب از فایل ${VoiceEngine.MODEL_NAME}.zip")
+                OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("نصب از فایل ${VoiceEngine.MODEL_NAME}")
                 }
             }
         }
+        if (!compact) Text("تشخیص گفتار: TinyASR تلگرام (متن‌باز، GPL-3.0)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

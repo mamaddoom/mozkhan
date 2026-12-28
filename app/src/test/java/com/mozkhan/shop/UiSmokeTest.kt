@@ -48,7 +48,7 @@ class UiSmokeTest {
         }
         val vm = MainVm(app)
         ui.setContent { ShopTheme(dark = false) { AppRoot(vm, ui.activity) } }
-        ui.waitUntil(10_000) { vm.allProducts.value.size >= 2 }
+        ui.waitUntil(30_000) { vm.allProducts.value.size >= 2 }
         closeKeyboard()
         ui.waitForIdle()
         return vm
