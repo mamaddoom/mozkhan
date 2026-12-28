@@ -19,6 +19,23 @@ internal object TinyAsr {
     external fun sessionFree(session: Long)
 }
 
+/**
+ * Decides when a spoken command is over. The engine's own end-of-turn mark is not enough in a shop: with noise around,
+ * or a sentence it takes for unfinished, it never comes. So the words standing still also end it.
+ * Times are milliseconds of audio already recognized, so a slow phone does not cut anyone off.
+ */
+class Endpoint(private val quietMs: Long = 1_800, private val nothingMs: Long = 8_000) {
+    private var last = ""
+    private var changedAt = 0L
+
+    fun over(text: String, engineEnded: Boolean, atMs: Long): Boolean {
+        val words = VoiceParser.norm(text) // punctuation coming and going is not new speech
+        if (words != last) { last = words; changedAt = atMs }
+        if (words.isEmpty()) return atMs >= nothingMs
+        return engineEnded || atMs - changedAt >= quietMs
+    }
+}
+
 /** The text of a session, built from the engine's events (pure, unit tested). */
 class Transcript {
     private val done = ArrayList<String>()

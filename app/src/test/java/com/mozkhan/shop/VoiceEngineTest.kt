@@ -1,6 +1,7 @@
 package com.mozkhan.shop
 
 import android.net.Uri
+import com.mozkhan.shop.voice.Endpoint
 import com.mozkhan.shop.voice.Transcript
 import com.mozkhan.shop.voice.VoiceEngine
 import com.mozkhan.shop.voice.VoiceParser
@@ -33,6 +34,17 @@ class VoiceEngineTest {
         t.apply("""[{"type":"replace","words":[{"text":"سه"},{"text":"کنت"}]}]""")
         assertEquals("سه کنت", t.text)
         assertFalse(t.apply(""))
+    }
+
+    @Test fun aCommandEndsWhenTheWordsStandStill() {
+        val e = Endpoint()
+        assertFalse(e.over("", false, 1_000))
+        assertFalse(e.over("دو", false, 2_000))
+        assertFalse(e.over("دو بهمن", false, 3_000))
+        assertFalse(e.over("دو بهمن.", false, 4_700)) // only punctuation changed
+        assertTrue(e.over("دو بهمن.", false, 4_800))
+        assertTrue(Endpoint().over("دو بهمن", true, 500)) // the engine's own mark still ends it at once
+        assertTrue(Endpoint().over("", false, 8_000)) // nobody spoke
     }
 
     /** the engine writes punctuation; the command parser must not mind */

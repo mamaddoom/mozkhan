@@ -247,6 +247,8 @@ object VoiceEngine {
             val said = Transcript()
             val t0 = System.currentTimeMillis()
             var shown = ""
+            val endpoint = Endpoint()
+            var samples = 0L
 
             /** text before the first stop word, and whether one was said */
             fun cutAtStopWord(s: String): Pair<String, Boolean> {
@@ -265,7 +267,8 @@ object VoiceEngine {
                 val now = said.text
                 if (now != shown && now.isNotBlank()) { shown = now; main.post { onPartial(now) } }
                 if (cutAtStopWord(said.committed).second) break
-                if (!opt.continuous && ended && now.isNotBlank()) break
+                samples += n
+                if (!opt.continuous && endpoint.over(now, ended, samples * 1000 / RATE)) break
             }
 
             // ended by a pause, the user, a stop word or the time limit: the engine settles the last words
