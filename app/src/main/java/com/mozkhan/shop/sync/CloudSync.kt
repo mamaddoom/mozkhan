@@ -78,7 +78,9 @@ data class SyncState(
 )
 
 /**
- * Optional multi-phone sync through Firebase Firestore (shop code with anonymous auth, or a Google account).
+ * Optional multi-phone sync, through the shop's own server (see [HostClient]; used whenever an address is set) or else
+ * through Firebase Firestore (shop code with anonymous auth, or a Google account). The notes below about the outbox,
+ * the merge rules and the first full comparison hold for both.
  *
  * UPLOAD — durable outbox. Every local change records (collection, id) in the `outbox` table inside the same database
  * transaction as the change ([enqueue]). One uploader drains it in batches, always sending the row's CURRENT content, and
@@ -101,6 +103,9 @@ private const val BACKGROUND_PAUSE_MS = 120_000L
 class CloudSync(private val ctx: Context, private val db: AppDb, private val scope: CoroutineScope, private val prefs: Prefs) {
 
     private fun hasApp(): Boolean = runCatching { FirebaseApp.getApps(ctx).isNotEmpty() }.getOrDefault(false)
+
+    /** the shop's own server is set up: it replaces Firebase completely */
+    private val hosted: Boolean get() = prefs.hostUrl.isNotBlank()
 
     val available: Boolean get() = hasApp()
 
@@ -131,7 +136,9 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
 
     /** One cheap read from the SERVER (never the cache): the honest answer to "are we connected?". */
     fun checkOnline() {
-        if (!active || paused || probeJob?.isActive == true) return
+        if (!active || paused) return
+        if (hosted) { hostWake.trySend(Unit); return } // every round of the host loop is an honest check
+        if (probeJob?.isActive == true) return
         probeJob = scope.launch(Dispatchers.IO) {
             if (!hasNetwork()) { _state.update { it.copy(online = false) }; return@launch }
             val ok = try {
@@ -194,8 +201,8 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
     }
 
     /** This phone belongs to a cloud folder: its changes are queued for upload, also while sync is paused or offline. */
-    private fun linked(): Boolean = hasApp() &&
-        (prefs.shopCode.isNotBlank() || runCatching { FirebaseAuth.getInstance().currentUser != null }.getOrDefault(false))
+    private fun linked(): Boolean = hosted || (hasApp() &&
+        (prefs.shopCode.isNotBlank() || runCatching { FirebaseAuth.getInstance().currentUser != null }.getOrDefault(false)))
 
     /** Firestore rules need *some* auth; with a shop code we use silent anonymous auth (no Google, no prompt). */
     private suspend fun ensureAuth() {
@@ -251,7 +258,7 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
      */
     suspend fun testConnection(): Result<String> = scope.async { testConnectionInner() }.await()
 
-    private suspend fun testConnectionInner(): Result<String> = runCatching {
+    private suspend fun testConnectionInner(): Result<String> = if (hosted) testHost() else runCatching {
         check(hasApp()) { "ابتدا تنظیمات Firebase را ذخیره کنید" }
         withTimeout(20_000) {
             ensureAuth()
@@ -277,13 +284,14 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
 
     // ---------------------------------------------------------------- lifecycle
     fun start() {
-        if (!hasApp() || active) return
+        if ((!hosted && !hasApp()) || active) return
         active = true
         val g = gen.incrementAndGet()
         errors.keys.removeAll { it != K_CONFIG } // a fresh start re-checks everything
         _state.update { it.copy(running = true, ready = false, online = null, email = currentEmail()) }
         publishErr()
         runJob = scope.launch(Dispatchers.IO) {
+            if (hosted) { hostLoop(g); return@launch }
             val r = connect(g) ?: return@launch
             if (gen.get() != g) return@launch
             // the server's clock: the cursor of a collection read in full starts there (phone clocks can be wrong)
@@ -373,7 +381,7 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
         if (visible) {
             if (paused) {
                 paused = false
-                runCatching { FirebaseFirestore.getInstance().enableNetwork() }
+                if (!hosted) runCatching { FirebaseFirestore.getInstance().enableNetwork() }
                 checkOnline()
             }
         } else if (active) {
@@ -382,7 +390,7 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
                 while (db.outbox().count() > 0) delay(60_000)
                 if (active) {
                     paused = true
-                    runCatching { FirebaseFirestore.getInstance().disableNetwork() }
+                    if (!hosted) runCatching { FirebaseFirestore.getInstance().disableNetwork() }
                 }
             }
         }
@@ -409,10 +417,11 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
      */
     suspend fun refresh(timeoutMs: Long = 25_000): String = scope.async {
         when {
-            !hasApp() -> "همگام‌سازی ابری تنظیم نشده است (تنظیمات ← Google)"
+            !hosted && !hasApp() -> "همگام‌سازی تنظیم نشده است (تنظیمات ← همگام‌سازی)"
             !prefs.cloudSync.value -> "همگام‌سازی خاموش است (تنظیمات ← همگام‌سازی خودکار)"
             else -> {
                 val restart = !active || errors.keys.any { it == K_START || it.startsWith(K_LISTEN) }
+                if (hosted && paused) { paused = false; hostWake.trySend(Unit) }
                 // the same real server round trip as "test connection" in Settings (Firestore's cache can not fake it)
                 val test = testConnectionInner()
                 if (test.isFailure) {
@@ -511,7 +520,7 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
             scope.launch(applyDispatcher) {
                 if (gen.get() != g) return@launch
                 try {
-                    if (changed.isNotEmpty()) applyRemote(name, changed)
+                    if (changed.isNotEmpty()) applyRemote(name, changed.mapNotNull { it.data })
                     if (remote != null) reconcile(name, remote)
                     clearErr(K_APPLY + name)
                     val next = maxOf(newest, if (remote != null) serverNow else 0L)
@@ -552,8 +561,8 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
         enqueue(name, ids)
     }
 
-    private suspend fun applyRemote(name: String, docs: List<DocumentSnapshot>) {
-        fun <T> parse(f: Map<String, Any?>.() -> T): List<T> = docs.mapNotNull { d -> runCatching { d.data?.f() }.getOrNull() }
+    private suspend fun applyRemote(name: String, docs: List<Map<String, Any?>>) {
+        fun <T> parse(f: Map<String, Any?>.() -> T): List<T> = docs.mapNotNull { d -> runCatching { d.f() }.getOrNull() }
         when (name) {
             PRODUCTS -> applyProducts(parse { toProduct() })
             MOVES -> parse { toMove() }.takeIf { it.isNotEmpty() }?.let { db.stock().insertAll(it) }
@@ -604,6 +613,135 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
             { p, f, t -> p.copy(deleted = f, updatedAt = t) }, { db.products().upsertAll(it) })
         enqueue(PRODUCTS, com.mozkhan.shop.data.LegacyUpgrade.ensureCodes(db))
     }
+
+    // ---------------------------------------------------------------- the shop's own server
+    private val hostWake = Channel<Unit>(Channel.CONFLATED)
+
+    private fun hostClient() = HostClient(prefs.hostUrl, prefs.hostKey, SCHEMA)
+
+    /** Connects this phone to the shop's server. The first round compares everything and uploads what the server lacks. */
+    fun useHost(url: String, key: String) {
+        val u = normalizeHostUrl(url)
+        val k = key.trim()
+        require(k.length >= 24 && k.all { it.code in 33..126 }) { "کلید باید همان کلید config.php باشد (حداقل ۲۴ حرف انگلیسی و عدد)" }
+        stop()
+        prefs.hostUrl = u
+        prefs.hostKey = k
+        prefs.clearSyncCursors()
+        _state.update { it.copy(error = null) }
+    }
+
+    fun leaveHost() {
+        stop()
+        prefs.hostUrl = ""
+        prefs.hostKey = ""
+        prefs.clearSyncCursors()
+    }
+
+    private suspend fun testHost(): Result<String> = runCatching {
+        val counts = hostClient().ping()
+        val queued = db.outbox().count()
+        "اتصال برقرار است ✓  کالا روی سرور: ${counts[PRODUCTS] ?: 0} • روی این گوشی: ${db.products().allRaw().size}  |  " +
+            "فاکتور روی سرور: ${counts[SALES] ?: 0} • روی این گوشی: ${db.sales().allSales().size}" +
+            if (queued > 0) "  |  در صف ارسال: $queued" else ""
+    }.onSuccess { clearErr(K_TEST); clearErr(K_START); _state.update { it.copy(online = true) } }
+        .recoverCatching { throw IllegalStateException(explain(it)) }
+        .onFailure { e -> setErr(K_TEST, e.message ?: "خطای ناشناخته"); _state.update { it.copy(online = false) } }
+
+    /**
+     * One coroutine does everything, in turn: send the outbox, fetch what changed, sleep until a local change or the
+     * next look. Errors are retried with back-off; nothing leaves the outbox before the server confirmed it.
+     */
+    private suspend fun hostLoop(g: Int) = coroutineScope {
+        launch {
+            db.outbox().observeCount().collect { n ->
+                _state.update { it.copy(pending = n) }
+                if (n > 0) hostWake.trySend(Unit)
+            }
+        }
+        var client: HostClient? = null
+        var wait = HOST_POLL_MS
+        while (gen.get() == g) {
+            // in the background with nothing to send: no traffic at all until the app is shown again
+            if (paused && db.outbox().count() == 0) {
+                hostWake.receive()
+                continue
+            }
+            try {
+                val c = client ?: hostClient().also { it.ping(); client = it }
+                hostRound(c)
+                wait = HOST_POLL_MS
+                errors.keys.removeAll { it != K_CONFIG }
+                publishErr()
+                _state.update { it.copy(ready = true, online = true, lastSync = System.currentTimeMillis(), pending = db.outbox().count()) }
+                withTimeoutOrNull(wait) { hostWake.receive() }
+            } catch (e: Throwable) {
+                if (e is CancellationException) throw e
+                if (gen.get() != g) break
+                client = null
+                setErr(K_START, explain(e))
+                _state.update { it.copy(ready = false, online = false) }
+                wait = minOf(wait * 2, 60_000L)
+                // a new local change must not turn the back-off into a busy loop
+                delay(wait)
+            }
+        }
+    }
+
+    /** Send, then receive. Internal so that tests can drive two phones step by step against a real server. */
+    internal suspend fun hostRound(c: HostClient = hostClient()) {
+        hostPush(c)
+        hostPull(c)
+        hostPush(c) // what the comparison or the merge rules queued just now
+    }
+
+    private suspend fun hostPush(c: HostClient) {
+        while (true) {
+            val rows = db.outbox().next(BATCH)
+            if (rows.isEmpty()) return
+            // one snapshot: an invoice, its lines and its stock moves belong together
+            val docs = db.withTransaction {
+                rows.groupBy { it.coll }.flatMap { (coll, list) ->
+                    val data = load(coll, list.map { it.docId })
+                    list.mapNotNull { row -> data[row.docId]?.let { HostDoc(coll, row.docId, it) } }
+                }
+            }
+            HostClient.chunks(docs.sortedBy { COLLECTIONS.indexOf(it.coll) }).forEach { c.push(it) }
+            db.outbox().remove(rows.map { it.seq })
+        }
+    }
+
+    private suspend fun hostPull(c: HostClient) {
+        val key = "host_" + sha(prefs.hostUrl + "|" + prefs.hostKey)
+        var cursor = prefs.syncCursor(key)
+        // first link: remember what the server holds, to find what only this phone has
+        var remote: HashMap<String, HashMap<String, RemoteMeta>>? = if (cursor == 0L) HashMap() else null
+        while (true) {
+            val page = c.pull(cursor)
+            if (page.reset) {
+                cursor = 0
+                prefs.setSyncCursor(key, 0)
+                remote = HashMap()
+                continue
+            }
+            db.withTransaction {
+                val byColl = page.docs.groupBy { it.coll }
+                for (coll in COLLECTIONS) byColl[coll]?.let { list -> applyRemote(coll, list.map { it.data }) }
+            }
+            remote?.let { seen -> page.docs.forEach { seen.getOrPut(it.coll) { HashMap() }[it.id] = RemoteMeta.of(it.data) } }
+            cursor = page.next
+            // the cursor of a first full read is stored only after the comparison below
+            if (remote == null) prefs.setSyncCursor(key, cursor)
+            if (!page.more) break
+        }
+        remote?.let { seen ->
+            for (coll in COLLECTIONS) reconcile(coll, seen[coll] ?: emptyMap())
+            prefs.setSyncCursor(key, cursor)
+        }
+    }
+
+    private fun sha(s: String): String = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(s.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
 
     // ---------------------------------------------------------------- upload (outbox -> cloud)
     /** Drains the outbox for as long as this start lives; wakes up whenever the outbox changes. */
@@ -702,6 +840,20 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
         /** documents per Firestore batch (the hard limit is 500) */
         private const val BATCH = 400
 
+        /** how often a phone on the screen asks its own server for changes */
+        private const val HOST_POLL_MS = 5_000L
+
+        /** "shop.example.com/mozkhan" -> "https://shop.example.com/mozkhan/api.php" */
+        internal fun normalizeHostUrl(input: String): String {
+            var u = input.trim().trimEnd('/')
+            require(u.isNotEmpty() && u.none { it.isWhitespace() }) { "آدرس سرور را وارد کنید" }
+            if (!u.contains("://")) u = "https://$u"
+            // the key travels with every request: never unencrypted (localhost is for tests on a computer)
+            require(u.startsWith("https://") || u.startsWith("http://localhost:") || u.startsWith("http://127.0.0.1:")) { "آدرس باید با https شروع شود" }
+            if (!u.endsWith(".php")) u += "/api.php"
+            return u
+        }
+
         /** an incremental listener re-reads this much before its cursor (cheap insurance against edge cases) */
         private const val CURSOR_MARGIN_MS = 10 * 60_000L
 
@@ -718,6 +870,10 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
         fun explain(e: Throwable?): String {
             val m = e?.message.orEmpty()
             return when {
+                e is HostException -> m
+                e is java.net.UnknownHostException -> "آدرس سرور پیدا نشد؛ آدرس و اینترنت را بررسی کنید"
+                e is javax.net.ssl.SSLException -> "گواهی SSL سرور مشکل دارد (در سی‌پنل AutoSSL را اجرا کنید)"
+                e is java.io.IOException -> "اتصال به سرور ممکن نشد؛ اینترنت را بررسی کنید"
                 e is TimeoutCancellationException -> "پاسخی از سرور نیامد؛ اینترنت را بررسی کنید"
                 e is CancellationException -> "عملیات نیمه‌کاره ماند؛ دوباره امتحان کنید"
                 e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
@@ -746,9 +902,11 @@ class CloudSync(private val ctx: Context, private val db: AppDb, private val sco
 /** What the cloud holds for one document: enough to decide whether this phone's copy must be uploaded. */
 internal data class RemoteMeta(val updatedAt: Long, val flag: Boolean) {
     companion object {
-        fun of(d: DocumentSnapshot) = RemoteMeta(
-            (d.get("updatedAt") as? Number)?.toLong() ?: 0L,
-            (d.get("voided") as? Boolean) == true || (d.get("deleted") as? Boolean) == true,
+        fun of(d: DocumentSnapshot) = of(d.data.orEmpty())
+
+        fun of(d: Map<String, Any?>) = RemoteMeta(
+            (d["updatedAt"] as? Number)?.toLong() ?: 0L,
+            d["voided"] == true || d["deleted"] == true,
         )
     }
 }

@@ -241,159 +241,164 @@ fun SettingsScreen(vm: MainVm, activity: Activity, onBack: () -> Unit) {
 
         Group("DNS اتصال (فقط برای این برنامه)") { DnsSettings(vm) }
 
-        Group("تنظیمات Google و همگام‌سازی چند گوشی") {
-            val sha = remember { com.mozkhan.shop.util.Diag.signingSha1(ctx) }
-            if (sha.isNotEmpty()) Text(
-                "امضای این نصب (SHA-1) — باید در Firebase ثبت شده باشد:\n$sha",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val linkedNow = st.running && st.online == true
-                IconBadge(if (linkedNow) Icons.Filled.CloudDone else Icons.Filled.CloudOff, if (linkedNow) MaterialTheme.extra.profit else MaterialTheme.colorScheme.outline, size = 40)
-                Column(Modifier.weight(1f)) {
+        var hosted by remember { mutableStateOf(prefs.hostUrl.isNotBlank()) }
+        Group("همگام‌سازی با هاست خودم") { HostSettings(vm) { hosted = it } }
+
+        if (!hosted) {
+            Group("تنظیمات Google و همگام‌سازی چند گوشی") {
+                val sha = remember { com.mozkhan.shop.util.Diag.signingSha1(ctx) }
+                if (sha.isNotEmpty()) Text(
+                    "امضای این نصب (SHA-1) — باید در Firebase ثبت شده باشد:\n$sha",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val linkedNow = st.running && st.online == true
+                    IconBadge(if (linkedNow) Icons.Filled.CloudDone else Icons.Filled.CloudOff, if (linkedNow) MaterialTheme.extra.profit else MaterialTheme.colorScheme.outline, size = 40)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            when {
+                                !st.available -> "هنوز به Google/Firebase وصل نشده"
+                                st.running && st.online == false -> "فعال، ولی اتصال به سرور قطع است"
+                                st.running && st.online == null -> "فعال، در حال بررسی اتصال…"
+                                st.running -> "فعال و متصل"
+                                st.email != null || prefs.shopCode.isNotEmpty() -> "متصل شده، همگام‌سازی خاموش است"
+                                else -> "کد فروشگاه یا حساب Google تنظیم نشده"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            st.email ?: if (st.lastSync > 0) "آخرین همگام‌سازی " + Jalali.time(st.lastSync) else "داده‌ها فعلاً فقط روی همین گوشی است",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (!st.available) {
                     Text(
-                        when {
-                            !st.available -> "هنوز به Google/Firebase وصل نشده"
-                            st.running && st.online == false -> "فعال، ولی اتصال به سرور قطع است"
-                            st.running && st.online == null -> "فعال، در حال بررسی اتصال…"
-                            st.running -> "فعال و متصل"
-                            st.email != null || prefs.shopCode.isNotEmpty() -> "متصل شده، همگام‌سازی خاموش است"
-                            else -> "کد فروشگاه یا حساب Google تنظیم نشده"
+                        "۱) در console.firebase.google.com یک پروژه بسازید و یک اپ اندروید با پکیج com.mozkhan.shop اضافه کنید.\n" +
+                            "۲) Authentication ← Sign-in method ← Anonymous را فعال کنید (برای ورود با Google هم، Google و SHA-1). Firestore را بسازید و در Rules فقط کاربران واردشده را مجاز کنید: allow read, write: if request.auth != null;\n" +
+                            "۳) مقادیر زیر را از Project settings وارد و ذخیره کنید.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    AppField(apiKey, { apiKey = it.trim() }, "API key (Web API Key)", Modifier.fillMaxWidth())
+                    AppField(appId, { appId = it.trim() }, "App ID (1:123:android:abc…)", Modifier.fillMaxWidth())
+                    AppField(projectId, { projectId = it.trim() }, "Project ID", Modifier.fillMaxWidth())
+                    AppField(webId, { webId = it.trim() }, "Web client ID (فقط برای ورود Google؛ اختیاری)", Modifier.fillMaxWidth())
+                    Button(
+                        enabled = apiKey.isNotBlank() && appId.isNotBlank() && projectId.isNotBlank(),
+                        onClick = {
+                            prefs.fbApiKey = apiKey; prefs.fbAppId = appId; prefs.fbProjectId = projectId; prefs.fbWebClientId = webId
+                            vm.sync.configureFromPrefs()
+                                .onSuccess { toast("ذخیره شد؛ حالا کد فروشگاه بسازید یا وارد کنید") }
+                                .onFailure { toast(it.message ?: "تنظیمات نامعتبر است") }
                         },
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(
-                        st.email ?: if (st.lastSync > 0) "آخرین همگام‌سازی " + Jalali.time(st.lastSync) else "داده‌ها فعلاً فقط روی همین گوشی است",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (!st.available) {
-                Text(
-                    "۱) در console.firebase.google.com یک پروژه بسازید و یک اپ اندروید با پکیج com.mozkhan.shop اضافه کنید.\n" +
-                        "۲) Authentication ← Sign-in method ← Anonymous را فعال کنید (برای ورود با Google هم، Google و SHA-1). Firestore را بسازید و در Rules فقط کاربران واردشده را مجاز کنید: allow read, write: if request.auth != null;\n" +
-                        "۳) مقادیر زیر را از Project settings وارد و ذخیره کنید.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                AppField(apiKey, { apiKey = it.trim() }, "API key (Web API Key)", Modifier.fillMaxWidth())
-                AppField(appId, { appId = it.trim() }, "App ID (1:123:android:abc…)", Modifier.fillMaxWidth())
-                AppField(projectId, { projectId = it.trim() }, "Project ID", Modifier.fillMaxWidth())
-                AppField(webId, { webId = it.trim() }, "Web client ID (فقط برای ورود Google؛ اختیاری)", Modifier.fillMaxWidth())
-                Button(
-                    enabled = apiKey.isNotBlank() && appId.isNotBlank() && projectId.isNotBlank(),
-                    onClick = {
-                        prefs.fbApiKey = apiKey; prefs.fbAppId = appId; prefs.fbProjectId = projectId; prefs.fbWebClientId = webId
-                        vm.sync.configureFromPrefs()
-                            .onSuccess { toast("ذخیره شد؛ حالا کد فروشگاه بسازید یا وارد کنید") }
-                            .onFailure { toast(it.message ?: "تنظیمات نامعتبر است") }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("ذخیرهٔ تنظیمات Firebase") }
-            } else {
-                // ---- sync WITHOUT a Google account: a shared shop code + silent anonymous auth
-                Text("همگام‌سازی با کد فروشگاه (بدون نیاز به حساب Google)", style = MaterialTheme.typography.labelLarge)
-                AppField(shopCode, { shopCode = it.trim() }, "کد فروشگاه", Modifier.fillMaxWidth())
-                Text(
-                    "روی گوشی اصلی «ساخت کد جدید» را بزنید، همان کد را در گوشی‌های دیگر وارد کنید. کد را به کسی ندهید؛ هرکس کد را داشته باشد به اطلاعات فروشگاه دسترسی دارد.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        runCatching { vm.sync.useShopCode(null) }
-                            .onSuccess { shopCode = it; prefs.setCloudSync(true); vm.sync.start(); toast("کد ساخته شد؛ آن را یادداشت کنید") }
-                            .onFailure { toast(it.message ?: "خطا") }
-                    }, modifier = Modifier.weight(1f)) { Text("ساخت کد جدید") }
-                    OutlinedButton(enabled = shopCode.isNotBlank() && shopCode != prefs.shopCode, onClick = {
-                        runCatching { vm.sync.useShopCode(shopCode) }
-                            .onSuccess { prefs.setCloudSync(true); vm.sync.start(); toast("متصل شد") }
-                            .onFailure { toast(it.message ?: "کد نامعتبر") }
-                    }, modifier = Modifier.weight(1f)) { Text("اتصال با این کد") }
-                }
-                if (prefs.shopCode.isNotEmpty()) {
-                    // the code can always be read back from any connected phone; copy it, send it to yourself, keep it safe
-                    Text("کد فعلی این فروشگاه:", style = MaterialTheme.typography.labelLarge)
-                    Text(prefs.shopCode, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
-                            (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                                .setPrimaryClip(android.content.ClipData.newPlainText("shop code", prefs.shopCode))
-                            toast("کد کپی شد")
-                        }, modifier = Modifier.weight(1f)) { Text("کپی کد") }
-                        OutlinedButton(onClick = {
-                            ctx.startActivity(
-                                android.content.Intent.createChooser(
-                                    android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                                        .putExtra(android.content.Intent.EXTRA_TEXT, "کد فروشگاه MozKhan: ${prefs.shopCode}"),
-                                    "ارسال کد",
-                                ),
-                            )
-                        }, modifier = Modifier.weight(1f)) { Text("ارسال کد") }
-                    }
-                    Text(
-                        "اگر کد گم شد: از «تنظیمات» هر گوشی‌ای که هنوز وصل است می‌توانید دوباره آن را ببینید. فایل «ذخیرهٔ پشتیبان» هم کد را نگه می‌دارد و با «بازیابی» روی گوشی جدید برمی‌گردد. اطلاعات فروش هیچ‌وقت با گم شدن کد پاک نمی‌شود؛ روی خود گوشی می‌ماند.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    SwitchRow("همگام‌سازی خودکار", cloud) { on ->
-                        prefs.setCloudSync(on)
-                        if (on) vm.sync.start() else vm.sync.stop()
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { vm.sync.syncNow(); toast("همگام‌سازی شروع شد") }, enabled = cloud, modifier = Modifier.weight(1f)) { Text("همگام‌سازی اکنون") }
-                        OutlinedButton(onClick = {
-                            // disconnecting forgets the code on this phone: put it on the clipboard first so it can be re-entered
-                            (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                                .setPrimaryClip(android.content.ClipData.newPlainText("shop code", prefs.shopCode))
-                            toast("کد قبلی در کلیپ‌بورد ذخیره شد؛ برای اتصال دوباره همان را وارد کنید")
-                            prefs.setCloudSync(false); vm.sync.leaveShopCode(); shopCode = ""
-                        }, modifier = Modifier.weight(1f)) { Text("قطع اتصال") }
-                    }
-                    OutlinedButton(enabled = !busy, onClick = {
-                        busy = true; testMsg = "در حال آزمایش اتصال…"
-                        scope.launch {
-                            val r = vm.sync.testConnection()
-                            busy = false
-                            testMsg = r.getOrElse { it.message ?: "ناموفق" }
-                        }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("آزمایش اتصال به ابر") }
-                    testMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("اتصال برقرار")) MaterialTheme.extra.profit else MaterialTheme.colorScheme.onSurface) }
-                }
-                Text("— یا (اختیاری) با حساب Google —", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (prefs.shopCode.isNotEmpty()) {
-                    // shop code is active: Google sign-in is not needed
-                } else if (st.email == null) {
-                    Button(enabled = !busy, onClick = {
-                        busy = true
-                        scope.launch {
-                            val r = vm.sync.signIn(activity)
-                            busy = false
-                            r.onSuccess { prefs.setCloudSync(true); vm.sync.start(); toast("وارد شدید: $it") }
-                                .onFailure { if (it !is kotlinx.coroutines.CancellationException) toast(it.message ?: "ورود ناموفق") }
-                        }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("ورود با حساب Google") }
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("ذخیرهٔ تنظیمات Firebase") }
                 } else {
-                    SwitchRow("همگام‌سازی خودکار", cloud) { on ->
-                        prefs.setCloudSync(on)
-                        if (on) vm.sync.start() else vm.sync.stop()
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { vm.sync.syncNow(); toast("همگام‌سازی شروع شد") }, enabled = cloud, modifier = Modifier.weight(1f)) { Text("همگام‌سازی اکنون") }
-                        OutlinedButton(onClick = { prefs.setCloudSync(false); vm.sync.signOut() }, modifier = Modifier.weight(1f)) { Text("خروج از حساب") }
-                    }
-                }
-                if (st.pending > 0) {
+                    // ---- sync WITHOUT a Google account: a shared shop code + silent anonymous auth
+                    Text("همگام‌سازی با کد فروشگاه (بدون نیاز به حساب Google)", style = MaterialTheme.typography.labelLarge)
+                    AppField(shopCode, { shopCode = it.trim() }, "کد فروشگاه", Modifier.fillMaxWidth())
                     Text(
-                        "${Fmt.digits(st.pending.toString())} تغییر این گوشی هنوز به ابر نرسیده؛ با برقراری اینترنت خودکار ارسال می‌شود.",
+                        "روی گوشی اصلی «ساخت کد جدید» را بزنید، همان کد را در گوشی‌های دیگر وارد کنید. کد را به کسی ندهید؛ هرکس کد را داشته باشد به اطلاعات فروشگاه دسترسی دارد.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                if (cloud && (prefs.shopCode.isNotEmpty() || st.email != null)) {
-                    // repair tool: reads every collection once and uploads what the cloud lacks (costs reads, so not automatic)
-                    OutlinedButton(onClick = { vm.sync.fullResync(); toast("همگام‌سازی کامل شروع شد؛ چند لحظه صبر کنید") }, modifier = Modifier.fillMaxWidth()) {
-                        Text("همگام‌سازی کامل (مقایسهٔ همهٔ اطلاعات با ابر)")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            runCatching { vm.sync.useShopCode(null) }
+                                .onSuccess { shopCode = it; prefs.setCloudSync(true); vm.sync.start(); toast("کد ساخته شد؛ آن را یادداشت کنید") }
+                                .onFailure { toast(it.message ?: "خطا") }
+                        }, modifier = Modifier.weight(1f)) { Text("ساخت کد جدید") }
+                        OutlinedButton(enabled = shopCode.isNotBlank() && shopCode != prefs.shopCode, onClick = {
+                            runCatching { vm.sync.useShopCode(shopCode) }
+                                .onSuccess { prefs.setCloudSync(true); vm.sync.start(); toast("متصل شد") }
+                                .onFailure { toast(it.message ?: "کد نامعتبر") }
+                        }, modifier = Modifier.weight(1f)) { Text("اتصال با این کد") }
                     }
+                    if (prefs.shopCode.isNotEmpty()) {
+                        // the code can always be read back from any connected phone; copy it, send it to yourself, keep it safe
+                        Text("کد فعلی این فروشگاه:", style = MaterialTheme.typography.labelLarge)
+                        Text(prefs.shopCode, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                                    .setPrimaryClip(android.content.ClipData.newPlainText("shop code", prefs.shopCode))
+                                toast("کد کپی شد")
+                            }, modifier = Modifier.weight(1f)) { Text("کپی کد") }
+                            OutlinedButton(onClick = {
+                                ctx.startActivity(
+                                    android.content.Intent.createChooser(
+                                        android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                            .putExtra(android.content.Intent.EXTRA_TEXT, "کد فروشگاه MozKhan: ${prefs.shopCode}"),
+                                        "ارسال کد",
+                                    ),
+                                )
+                            }, modifier = Modifier.weight(1f)) { Text("ارسال کد") }
+                        }
+                        Text(
+                            "اگر کد گم شد: از «تنظیمات» هر گوشی‌ای که هنوز وصل است می‌توانید دوباره آن را ببینید. فایل «ذخیرهٔ پشتیبان» هم کد را نگه می‌دارد و با «بازیابی» روی گوشی جدید برمی‌گردد. اطلاعات فروش هیچ‌وقت با گم شدن کد پاک نمی‌شود؛ روی خود گوشی می‌ماند.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SwitchRow("همگام‌سازی خودکار", cloud) { on ->
+                            prefs.setCloudSync(on)
+                            if (on) vm.sync.start() else vm.sync.stop()
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { vm.sync.syncNow(); toast("همگام‌سازی شروع شد") }, enabled = cloud, modifier = Modifier.weight(1f)) { Text("همگام‌سازی اکنون") }
+                            OutlinedButton(onClick = {
+                                // disconnecting forgets the code on this phone: put it on the clipboard first so it can be re-entered
+                                (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                                    .setPrimaryClip(android.content.ClipData.newPlainText("shop code", prefs.shopCode))
+                                toast("کد قبلی در کلیپ‌بورد ذخیره شد؛ برای اتصال دوباره همان را وارد کنید")
+                                prefs.setCloudSync(false); vm.sync.leaveShopCode(); shopCode = ""
+                            }, modifier = Modifier.weight(1f)) { Text("قطع اتصال") }
+                        }
+                        OutlinedButton(enabled = !busy, onClick = {
+                            busy = true; testMsg = "در حال آزمایش اتصال…"
+                            scope.launch {
+                                val r = vm.sync.testConnection()
+                                busy = false
+                                testMsg = r.getOrElse { it.message ?: "ناموفق" }
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("آزمایش اتصال به ابر") }
+                        testMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("اتصال برقرار")) MaterialTheme.extra.profit else MaterialTheme.colorScheme.onSurface) }
+                    }
+                    Text("— یا (اختیاری) با حساب Google —", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (prefs.shopCode.isNotEmpty()) {
+                        // shop code is active: Google sign-in is not needed
+                    } else if (st.email == null) {
+                        Button(enabled = !busy, onClick = {
+                            busy = true
+                            scope.launch {
+                                val r = vm.sync.signIn(activity)
+                                busy = false
+                                r.onSuccess { prefs.setCloudSync(true); vm.sync.start(); toast("وارد شدید: $it") }
+                                    .onFailure { if (it !is kotlinx.coroutines.CancellationException) toast(it.message ?: "ورود ناموفق") }
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("ورود با حساب Google") }
+                    } else {
+                        SwitchRow("همگام‌سازی خودکار", cloud) { on ->
+                            prefs.setCloudSync(on)
+                            if (on) vm.sync.start() else vm.sync.stop()
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { vm.sync.syncNow(); toast("همگام‌سازی شروع شد") }, enabled = cloud, modifier = Modifier.weight(1f)) { Text("همگام‌سازی اکنون") }
+                            OutlinedButton(onClick = { prefs.setCloudSync(false); vm.sync.signOut() }, modifier = Modifier.weight(1f)) { Text("خروج از حساب") }
+                        }
+                    }
+                    if (st.pending > 0) {
+                        Text(
+                            "${Fmt.digits(st.pending.toString())} تغییر این گوشی هنوز به ابر نرسیده؛ با برقراری اینترنت خودکار ارسال می‌شود.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (cloud && (prefs.shopCode.isNotEmpty() || st.email != null)) {
+                        // repair tool: reads every collection once and uploads what the cloud lacks (costs reads, so not automatic)
+                        OutlinedButton(onClick = { vm.sync.fullResync(); toast("همگام‌سازی کامل شروع شد؛ چند لحظه صبر کنید") }, modifier = Modifier.fillMaxWidth()) {
+                            Text("همگام‌سازی کامل (مقایسهٔ همهٔ اطلاعات با ابر)")
+                        }
+                    }
+                    st.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    Text("بدون اینترنت هم می‌توانید کار کنید؛ تغییرات پس از اتصال خودکار ارسال می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                st.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                Text("بدون اینترنت هم می‌توانید کار کنید؛ تغییرات پس از اتصال خودکار ارسال می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -458,7 +463,7 @@ private fun Group(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Switch(checked, onChange)

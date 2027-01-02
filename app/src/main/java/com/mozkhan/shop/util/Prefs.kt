@@ -219,6 +219,10 @@ class Prefs(ctx: Context) {
     /** Shared secret that links phones to one cloud shop without a Google account. */
     var shopCode: String get() = sp.getString("shop_code", "") ?: ""; set(v) { sp.edit().putString("shop_code", v).apply() }
 
+    /** address (…/api.php) and key of the shop's own sync server; blank = not used */
+    var hostUrl: String get() = sp.getString("host_url", "") ?: ""; set(v) { sp.edit().putString("host_url", v).apply() }
+    var hostKey: String get() = sp.getString("host_key", "") ?: ""; set(v) { sp.edit().putString("host_key", v).apply() }
+
     // ---- incremental sync: per (cloud folder, collection) the newest server time already applied on this phone
     fun syncCursor(key: String): Long = sp.getLong("sync_cur_$key", 0L)
     fun setSyncCursor(key: String, v: Long) { sp.edit().putLong("sync_cur_$key", v).apply() }
